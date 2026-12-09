@@ -320,7 +320,24 @@ export interface SyncReceiptsResultDto {
    * Missing from older servers (treat as 0).
    */
   receiptsWithoutSheet?: number;
+  /**
+   * Every row the import added (error rows included), newest sheet first, then in sheet order.
+   * The fingerprint is the row right after the import, so a client can find the row again after
+   * other rows moved. Missing from older servers.
+   */
+  importedRows?: ImportedRowDto[];
   state: PayPeriodStateDto;
+}
+
+/** One row a receipt import added (`SyncReceiptsResultDto.importedRows`). */
+export interface ImportedRowDto {
+  sheetName: string;
+  /** 0-based index from TransactionsStart, right after the import. */
+  rowIndex: number;
+  fingerprint: string;
+  /** The row's date (yyyy-MM-dd) and name right after the import, to find it again after edits. */
+  date: string;
+  name: string;
 }
 
 /** The fields the fingerprint covers (web-plan.md section 4.4). */

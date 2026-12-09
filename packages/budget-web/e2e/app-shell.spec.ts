@@ -23,7 +23,7 @@ test.describe("app shell", () => {
     await expect(dialog.getByRole("status")).toContainText("Connected.");
     await page.clock.fastForward(2000);
     await expect(dialog).toBeHidden();
-    await expect(page.getByLabel("Pay period")).toBeVisible();
+    await expect(page.getByLabel("Pay period", { exact: true })).toBeVisible();
   });
 
   test("Settings opened manually does not close by itself", async ({

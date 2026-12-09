@@ -261,3 +261,26 @@ describe("Edit details and Paid with preferences", () => {
     expect(localStorage.getItem("budget.paidWithExpanded")).toBe("0");
   });
 });
+
+describe("TransactionSheet amount inputs", () => {
+  beforeEach(() => localStorage.clear());
+  const fullKeyboard = (scope: HTMLElement | Document = document) =>
+    within(scope as HTMLElement).queryAllByRole("button", {
+      name: "Use full keyboard",
+    });
+
+  it("offers the full-keyboard button on every split item amount", () => {
+    setup(group());
+    // One per split item amount (the remainder card is computed)
+    expect(fullKeyboard()).toHaveLength(2);
+  });
+
+  it("a single row's cost has the button", () => {
+    setup();
+    expect(screen.getByLabelText("Cost")).toHaveAttribute(
+      "inputmode",
+      "decimal",
+    );
+    expect(fullKeyboard()).toHaveLength(1);
+  });
+});

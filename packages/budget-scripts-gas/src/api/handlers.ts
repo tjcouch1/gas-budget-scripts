@@ -12,6 +12,7 @@ import {
   isUnsafeFreeText,
   MAX_SHEETS_PER_READ,
   type AllTransactionsDto,
+  type ImportedRowDto,
   type PayPeriodStateDto,
   type SplitGroupResultDto,
   type SyncReceiptsResultDto,
@@ -35,6 +36,7 @@ import {
   buildAllTransactions,
   buildPayPeriodState,
   COL,
+  getSortedTransactionSheetInfos,
   getTransactionSheet,
   readSheetOptions,
   readTransactionTable,
@@ -1121,6 +1123,29 @@ export function handleAddTransaction(
 }
 
 /**
+ * The rows a receipt import wrote, with their fingerprints after the import: one batch read of the
+ * transaction table per sheet that got rows. Newest sheet first, then in sheet order
+ */
+function readImportedRows(
+  recorded: Map<string, { first: number; count: number }>,
+): ImportedRowDto[] {
+  if (recorded.size === 0) return [];
+  return getSortedTransactionSheetInfos()
+    .filter((info) => recorded.has(info.name))
+    .flatMap((info) => {
+      const { first, count } = recorded.get(info.name)!;
+      const { rows } = readTransactionTable(info.sheet);
+      return rows.slice(first, first + count).map((row) => ({
+        sheetName: info.name,
+        rowIndex: row.rowIndex,
+        fingerprint: row.fingerprint,
+        date: row.date,
+        name: row.name,
+      }));
+    });
+}
+
+/**
  * `syncReceipts`: imports and marks up to 25 receipt threads (like "Import 25 receipts and mark")
  * under the script lock. Errors in emails are returned, never shown with `getUi()`. Never creates
  * pay-period sheets: threads with a receipt that fits no sheet are skipped (left unmarked) and
@@ -1135,12 +1160,16 @@ export function handleSyncReceipts(
   return tryWithScriptLock(
     () => {
       let result: ReturnType<typeof Budgeting.recordReceiptsCore>;
+      /** The rows written per sheet: first index and count (contiguous) */
+      const recorded = new Map<string, { first: number; count: number }>();
       try {
         // An invalid ReceiptRules variable becomes `invalid_config`
         result = mapInvalidConfig(() =>
           Budgeting.recordReceiptsCore(
             Budgeting.getChaseReceipts(0, SYNC_RECEIPTS_MAX_THREADS),
             mark,
+            (sheetName, first, count) =>
+              recorded.set(sheetName, { first, count }),
           ),
         );
       } catch (e) {
@@ -1159,6 +1188,7 @@ export function handleSyncReceipts(
           numErrors: result.numErrors,
           errors: result.errors,
           receiptsWithoutSheet: result.skippedReceipts.length,
+          importedRows: readImportedRows(recorded),
           state,
         },
         warnings,

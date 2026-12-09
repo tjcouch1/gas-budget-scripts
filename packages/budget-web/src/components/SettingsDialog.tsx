@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { Services } from "../services.ts";
-import { useInlineEnvelopeChips } from "../lib/preferences.ts";
+import {
+  useEnvelopeChipValues,
+  useInlineEnvelopeChips,
+  type EnvelopeChipValues,
+} from "../lib/preferences.ts";
 import { useTestingMode } from "../lib/testing-mode.ts";
 import { Button, Dialog, inputClass } from "./ui.tsx";
 
@@ -237,11 +241,12 @@ export function SettingsDialog({
         <span>
           Choose envelopes with chips instead of the dropdown
           <span className="block text-xs text-slate-500">
-            Uncategorized rows in the list show a scrolling row of envelope
-            chips under the transaction.
+            Rows missing an envelope in the list show a scrolling row of
+            envelope chips under the transaction.
           </span>
         </span>
       </label>
+      <EnvelopeChipValuesSetting />
       <hr className="my-4 border-slate-200 dark:border-slate-700" />
       <div className="mb-3">
         <Button
@@ -277,5 +282,41 @@ export function SettingsDialog({
         </a>
       </p>
     </Dialog>
+  );
+}
+
+const CHIP_VALUE_CHOICES: { value: EnvelopeChipValues; label: string }[] = [
+  { value: "cumulative", label: "Cumulative remaining" },
+  { value: "remaining", label: "Remaining (this sheet)" },
+  { value: "both", label: "Both" },
+];
+
+/** Which balance the envelope chips show under each name (per device). */
+function EnvelopeChipValuesSetting() {
+  const [chipValues, setChipValues] = useEnvelopeChipValues();
+  return (
+    <fieldset
+      role="radiogroup"
+      aria-label="Envelope chip values"
+      className="mt-3 text-sm"
+    >
+      <legend className="mb-1">Envelope chip values</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {CHIP_VALUE_CHOICES.map((choice) => (
+          <label
+            key={choice.value}
+            className="flex min-h-11 items-center gap-2"
+          >
+            <input
+              type="radio"
+              name="envelope-chip-values"
+              checked={chipValues === choice.value}
+              onChange={() => setChipValues(choice.value)}
+            />
+            {choice.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { RuleCaptures } from "@budget/shared";
 import { formatMoney } from "../../lib/format.ts";
 import {
@@ -159,6 +160,7 @@ function ResultCard({ item }: { item: PreviewItem }) {
           Plain body
           {email.plainBodyTruncated && " (truncated by the server)"}
         </summary>
+        <CopyPlainBody text={email.plainBody} />
         <pre className={preClass}>{email.plainBody}</pre>
       </details>
       {email.htmlBody !== undefined && (
@@ -171,6 +173,50 @@ function ResultCard({ item }: { item: PreviewItem }) {
         </details>
       )}
     </article>
+  );
+}
+
+/**
+ * Copies the plain body exactly as the rule engine sees it (no characters added), because
+ * copying by hand from the page can make Windows insert a carriage return.
+ */
+function CopyPlainBody({ text }: { text: string }) {
+  const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => {
+    if (message !== "Copied") return;
+    const timer = setTimeout(() => setMessage(null), 2000);
+    return () => clearTimeout(timer);
+  }, [message]);
+  const copy = async () => {
+    if (!navigator.clipboard?.writeText) {
+      setMessage("Copy is not available here (it needs a secure context).");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage("Copied");
+    } catch {
+      setMessage("Copy failed: the browser refused clipboard access.");
+    }
+  };
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+      <button
+        type="button"
+        className="min-h-11 rounded-lg px-3 ring-1 ring-slate-300 hover:bg-teal-50 dark:ring-slate-600 dark:hover:bg-slate-800"
+        onClick={() => void copy()}
+      >
+        <span aria-hidden="true">Copy</span>
+        <span className="sr-only">Copy plain body</span>
+      </button>
+      {message && <span role="status">{message}</span>}
+      {text.includes(String.fromCharCode(13)) && (
+        <span className="text-amber-700 dark:text-amber-300">
+          This body contains \r (carriage return) characters, which Windows also
+          adds when copying by hand. Use Copy for the exact text.
+        </span>
+      )}
+    </div>
   );
 }
 

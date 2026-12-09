@@ -7,7 +7,7 @@ import {
   type SplitItemInput,
   type TransactionChanges,
 } from "@budget/shared";
-import { formatMoney } from "../lib/format.ts";
+import { formatCost, formatMoney } from "../lib/format.ts";
 import {
   isGroupName,
   joinNameParts,
@@ -36,6 +36,7 @@ import {
   setDetailsOpen,
   setPaidWithExpanded,
 } from "../lib/preferences.ts";
+import { AmountInput } from "./AmountInput.tsx";
 import {
   Button,
   ConfirmDialog,
@@ -152,11 +153,10 @@ function AmountField({
   return (
     <div>
       <div className="flex items-center gap-2">
-        <input
-          className={`${inputClass} ${invalid ? "border-red-500" : ""}`}
+        <AmountInput
+          className={invalid ? "border-red-500" : ""}
           aria-label={label}
           aria-invalid={invalid}
-          inputMode="decimal"
           placeholder="Amount, e.g. 12.34 or 4.23*2+3"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -723,11 +723,11 @@ export function TransactionSheet(props: TransactionSheetProps) {
             <div className="mb-3">
               <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
                 <span>{parent.date} · Total</span>
-                <input
-                  className={`${inputClass} max-w-40 ${totalError ? "border-red-500" : ""}`}
+                <AmountInput
+                  wrapperClassName="w-40 max-w-40"
+                  className={totalError ? "border-red-500" : ""}
                   aria-label="Total"
                   aria-invalid={totalError !== null}
-                  inputMode="decimal"
                   autoFocus
                   placeholder="Total, e.g. 45.67 or 40+5"
                   value={totalDraft}
@@ -747,9 +747,7 @@ export function TransactionSheet(props: TransactionSheetProps) {
             <p className="mb-3 flex items-center gap-1 text-sm text-slate-600 dark:text-slate-400">
               <span>
                 {parent.date} ·{" "}
-                {splitMode
-                  ? `Total ${formatMoney(total)}`
-                  : parent.costDisplay || formatMoney(parent.cost)}
+                {splitMode ? `Total ${formatMoney(total)}` : formatCost(parent)}
               </span>
               {totalEditable && (
                 <button

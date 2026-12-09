@@ -18,20 +18,47 @@ export interface ViewRow extends TransactionRowDto {
   key: string;
 }
 
-export type FilterId = "uncategorized" | "all" | "issues";
+export type FilterId = "incomplete" | "all" | "issues";
 
 export const FILTERS: { id: FilterId; label: string }[] = [
-  { id: "uncategorized", label: "Uncategorized" },
+  { id: "incomplete", label: "Incomplete" },
   { id: "all", label: "All" },
   { id: "issues", label: "Errors/Notes" },
 ];
+
+export type MissingField = "envelope" | "cost" | "name" | "date" | "paidWith";
+
+export const MISSING_FIELD_LABEL: Record<MissingField, string> = {
+  envelope: "No envelope",
+  cost: "No cost",
+  name: "No name",
+  date: "No date",
+  paidWith: "No paid with",
+};
+
+/** The required fields (envelope, cost, name, date, paid with) a row lacks, in display order. */
+export function missingFields(row: TransactionRowDto): MissingField[] {
+  const missing: MissingField[] = [];
+  if (row.envelope.trim() === "") missing.push("envelope");
+  if (row.cost === null && row.costDisplay.trim() === "") missing.push("cost");
+  if (row.name.trim() === "") missing.push("name");
+  if (row.date.trim() === "") missing.push("date");
+  if (row.paidWith.trim() === "") missing.push("paidWith");
+  return missing;
+}
+
+/** Lacks a required field. A row with every field blank is an empty sheet row, not a transaction. */
+export function isIncomplete(row: TransactionRowDto): boolean {
+  const n = missingFields(row).length;
+  return n > 0 && n < 5;
+}
 
 export function matchesFilter(row: ViewRow, filter: FilterId): boolean {
   switch (filter) {
     case "all":
       return true;
-    case "uncategorized":
-      return row.envelope.trim() === "";
+    case "incomplete":
+      return isIncomplete(row);
     case "issues":
       return row.isError || row.isNote || row.note.trim() !== "";
   }

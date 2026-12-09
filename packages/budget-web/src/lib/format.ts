@@ -14,3 +14,16 @@ export function formatShortDate(iso: string): string {
   if (!m) return iso;
   return `${Number(m[2])}/${Number(m[3])}/${m[1].slice(2)}`;
 }
+
+/**
+ * A row's cost as shown in the app: the numeric value as currency (the sheet's display text may be
+ * a bare "23"), else the sheet's display text (e.g. an error value).
+ */
+export function formatCost(row: {
+  cost: number | null;
+  costDisplay: string;
+}): string {
+  return row.cost !== null && Number.isFinite(row.cost)
+    ? formatMoney(row.cost)
+    : row.costDisplay;
+}

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { makeRow, makeState } from "../test/fixtures.ts";
 import {
+  FILTERS,
   groupRows,
+  isIncomplete,
+  matchesFilter,
+  missingFields,
   isSplitChild,
   isSplitParent,
   orderEnvelopeOptions,
@@ -21,7 +25,7 @@ const rows = stateRows(
 
 describe("groupRows", () => {
   it("nests split groups and keeps them whole when any member matches", () => {
-    const groups = groupRows(rows, "uncategorized", "");
+    const groups = groupRows(rows, "incomplete", "");
     expect(groups.map((g) => g.rows.map((r) => r.name))).toEqual([
       ["Target | milk", "Target | toy"],
     ]);
@@ -80,11 +84,11 @@ describe("groupRows keep predicate", () => {
   it("keeps rows that no longer match the filter while the predicate says so", () => {
     const aldi: ViewRow = { ...makeRow(0, { envelope: "Gas" }), key: "row:0" };
     const shell: ViewRow = { ...makeRow(1), key: "row:1" };
+    expect(groupRows([aldi, shell], "incomplete", "").map((g) => g.id)).toEqual(
+      ["r:row:1"],
+    );
     expect(
-      groupRows([aldi, shell], "uncategorized", "").map((g) => g.id),
-    ).toEqual(["r:row:1"]);
-    expect(
-      groupRows([aldi, shell], "uncategorized", "", (r) => r.key === "row:0"),
+      groupRows([aldi, shell], "incomplete", "", (r) => r.key === "row:0"),
     ).toHaveLength(2);
   });
 });
@@ -98,5 +102,62 @@ describe("orderEnvelopeOptions recency", () => {
     ]);
     // Unknown recents are ignored
     expect(orderEnvelopeOptions(["A", "B"], [], ["Z"])).toEqual(["A", "B"]);
+  });
+});
+
+describe("incomplete rows", () => {
+  const view = (over: Parameters<typeof makeRow>[1]): ViewRow => ({
+    ...makeRow(0, over),
+    key: "row:0",
+  });
+
+  it("labels the filter Incomplete", () => {
+    expect(FILTERS.find((f) => f.id === "incomplete")?.label).toBe(
+      "Incomplete",
+    );
+  });
+  it("lists each missing field in display order", () => {
+    expect(missingFields(view({ envelope: "Gas" }))).toEqual([]);
+    expect(missingFields(view({}))).toEqual(["envelope"]);
+    expect(
+      missingFields(
+        view({
+          envelope: " ",
+          name: "",
+          date: "",
+          paidWith: "",
+          cost: null,
+          costDisplay: "",
+        }),
+      ),
+    ).toEqual(["envelope", "cost", "name", "date", "paidWith"]);
+  });
+  it("treats a zero cost as present", () => {
+    expect(
+      missingFields(view({ envelope: "Gas", cost: 0, costDisplay: "$0.00" })),
+    ).toEqual([]);
+  });
+  it("is incomplete when any of envelope, cost, name, date, paid with is missing", () => {
+    for (const over of [
+      {},
+      { envelope: "Gas", name: "" },
+      { envelope: "Gas", date: "" },
+      { envelope: "Gas", paidWith: "" },
+      { envelope: "Gas", cost: null, costDisplay: "" },
+    ])
+      expect(matchesFilter(view(over), "incomplete")).toBe(true);
+    expect(matchesFilter(view({ envelope: "Gas" }), "incomplete")).toBe(false);
+  });
+  it("does not treat a fully blank row as a transaction", () => {
+    const blank = view({
+      envelope: "",
+      name: "",
+      date: "",
+      paidWith: "",
+      cost: null,
+      costDisplay: "",
+    });
+    expect(isIncomplete(blank)).toBe(false);
+    expect(matchesFilter(blank, "incomplete")).toBe(false);
   });
 });

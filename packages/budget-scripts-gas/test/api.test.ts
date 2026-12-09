@@ -1997,6 +1997,58 @@ describe("syncReceipts", () => {
     );
   });
 
+  it("returns the sheet, row index, and fingerprint of every row the import added", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2024-02-25T18:00:00Z"));
+    sheet.seed("A5", [[D, "Existing", 9, "=BALANCE(0)", "", "", ""]]);
+    const bad = makeThread({
+      from: "Weird <weird at example.org>",
+      subject: "huh",
+      body: "",
+      date: new Date("2024-02-21T12:00:00Z"),
+    });
+    env.GmailApp.threads = [
+      makeThread(chase("10.50", "Shop", "2024-02-20T12:00:00Z")),
+      makeThread(chase("3.00", "Older", "2024-02-10T12:00:00Z")),
+      bad,
+    ];
+    const res = await api("syncReceipts");
+    expect(res.ok).toBe(true);
+    expect(res.data.receiptInfosAdded).toBe(3);
+    // Rows go after the last row of each sheet; an errored receipt row is an added row too
+    expect(res.data.importedRows).toEqual([
+      {
+        sheetName: SHEET,
+        rowIndex: 1,
+        fingerprint: await fingerprintOf(1),
+        date: "2024-02-20",
+        name: "Shop",
+      },
+      {
+        sheetName: SHEET,
+        rowIndex: 2,
+        fingerprint: await fingerprintOf(2),
+        date: "2024-02-21",
+        name: (await getState()).transactions[2].name,
+      },
+      {
+        sheetName: OLDER_SHEET,
+        rowIndex: 0,
+        fingerprint: await fingerprintOf(0, OLDER_SHEET),
+        date: "2024-02-10",
+        name: "Older",
+      },
+    ]);
+    expect((await getState()).transactions[1].name).toBe("Shop");
+  });
+
+  it("returns no imported rows when nothing was imported", async () => {
+    env.GmailApp.threads = [];
+    const res = await api("syncReceipts");
+    expect(res.ok).toBe(true);
+    expect(res.data.importedRows).toEqual([]);
+  });
+
   it("rejects a non-boolean mark", async () => {
     const res = await api("syncReceipts", { mark: "no" });
     expect(res.error.code).toBe("bad_request");

@@ -448,7 +448,9 @@ describe("SyncEngine conflicts", () => {
       throw new ApiError(
         "conflict",
         "again",
-        makeRow(0, { envelope: "Gas", fingerprint: "third001" }),
+        // The same transaction (Aldi) edited again; a row that is now another transaction
+        // (other date or name) cannot be overwritten (see ConflictMovedRow.test.tsx)
+        makeRow(0, { name: "Aldi", envelope: "Gas", fingerprint: "third001" }),
       );
     });
     await engine.init();

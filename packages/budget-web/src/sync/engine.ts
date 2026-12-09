@@ -11,6 +11,8 @@ import type {
   TransactionRowDto,
 } from "@budget/shared";
 import { randomId } from "../lib/random-id.ts";
+import { conflictTargetsOtherTransaction } from "./conflict-identity.ts";
+import { envelopesAfterRowChanges } from "./envelopes.ts";
 import { ApiError, type CallApi } from "../api/client.ts";
 import type { KeyValueStore } from "../crypto/kv-store.ts";
 import {
@@ -26,6 +28,7 @@ import type {
   EngineSnapshot,
   GroupMutation,
   GroupRowBase,
+  ImportNotice,
   Notice,
   PersistedEngine,
   QueuedMutation,
@@ -85,7 +88,27 @@ function replaceRow(
   state: PayPeriodStateDto,
   row: TransactionRowDto,
 ): PayPeriodStateDto {
-  return { ...state, transactions: replaceInList(state.transactions, row) };
+  return replaceRows(state, [row]);
+}
+
+/**
+ * Replaces rows the server sent back without a fresh envelope table. The cached envelope table
+ * moves by the rows' change of spending, so it stays in step with the cached transactions (the
+ * baseline `liveEnvelopes` applies queued changes to).
+ */
+function replaceRows(
+  state: PayPeriodStateDto,
+  rows: TransactionRowDto[],
+): PayPeriodStateDto {
+  const before = rows.map((row) => state.transactions[row.rowIndex]);
+  return {
+    ...state,
+    transactions: rows.reduce(
+      (list, row) => replaceInList(list, row),
+      state.transactions,
+    ),
+    envelopes: envelopesAfterRowChanges(state.envelopes, before, rows),
+  };
 }
 
 /** Replaces one sheet's transactions in the all-sheets cache (no-op when it is not cached). */
@@ -266,6 +289,7 @@ export class SyncEngine {
     syncingReceipts: false,
     offline: false,
     notice: null,
+    importNotice: null,
     warnings: [],
   };
   private listeners = new Set<() => void>();
@@ -313,6 +337,7 @@ export class SyncEngine {
       all: s.all,
       queue: s.queue,
       conflicts: s.conflicts,
+      importNotice: s.importNotice,
     };
     try {
       await this.options.store.set(PERSIST_KEY, data);
@@ -341,6 +366,7 @@ export class SyncEngine {
           all: saved.all ?? null,
           queue: saved.queue ?? [],
           conflicts: saved.conflicts ?? [],
+          importNotice: saved.importNotice ?? null,
         };
       }
     } catch {
@@ -365,6 +391,11 @@ export class SyncEngine {
     this.set({ notice: null });
   }
 
+  /** Closes the last import's notice (it stays across reloads until then). */
+  dismissImportNotice(): void {
+    this.set({ importNotice: null }, true);
+  }
+
   /** Removes every cached state, queued change, and conflict. */
   async clearLocalData(): Promise<void> {
     const wipe = () =>
@@ -375,6 +406,7 @@ export class SyncEngine {
         queue: [],
         conflicts: [],
         notice: null,
+        importNotice: null,
         warnings: [],
       });
     if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -945,13 +977,7 @@ export class SyncEngine {
         rows.reduce((acc, row) => replaceInList(acc, row), list);
       const state = states[m.sheetName];
       if (state)
-        states = {
-          ...states,
-          [m.sheetName]: {
-            ...state,
-            transactions: replaceAll(state.transactions),
-          },
-        };
+        states = { ...states, [m.sheetName]: replaceRows(state, rows) };
       all = patchAll(all, m.sheetName, replaceAll);
     } else {
       void this.refresh(m.sheetName);
@@ -1259,13 +1285,7 @@ export class SyncEngine {
     let states = this.snapshot.states;
     const state = states[m.sheetName];
     if (state)
-      states = {
-        ...states,
-        [m.sheetName]: {
-          ...state,
-          transactions: replaceAll(state.transactions),
-        },
-      };
+      states = { ...states, [m.sheetName]: replaceRows(state, currentRows) };
     this.set(
       {
         queue: this.removeFromQueue(m.id),
@@ -1309,7 +1329,12 @@ export class SyncEngine {
     if (!conflict) return;
     const conflicts = this.snapshot.conflicts.filter((c) => c.id !== id);
     let queue = this.snapshot.queue;
-    if (choice === "overwrite" && conflict.current) {
+    // Never resend onto a row that is now another transaction (rows moved since the last sync)
+    if (
+      choice === "overwrite" &&
+      conflict.current &&
+      !conflictTargetsOtherTransaction(conflict)
+    ) {
       const current = conflict.current;
       const mutation = conflict.mutation;
       if (mutation.action === "updateSplitGroup") {
@@ -1365,18 +1390,21 @@ export class SyncEngine {
         const errors =
           data.numErrors > 0 ? ` (${data.numErrors} with errors)` : "";
         const withoutSheet = data.receiptsWithoutSheet ?? 0;
-        this.set({
-          offline: false,
-          notice: {
-            kind: data.numErrors > 0 || withoutSheet > 0 ? "error" : "info",
-            message: `Imported ${data.receiptInfosAdded} receipt${data.receiptInfosAdded === 1 ? "" : "s"}${errors}.${
-              withoutSheet > 0
-                ? ` ${withoutSheet} receipt${withoutSheet === 1 ? " has" : "s have"} no sheet for ${withoutSheet === 1 ? "its" : "their"} pay period and stayed in Gmail. Add the new pay-period sheet in the spreadsheet, then sync again.`
-                : ""
-            }${data.errors.length ? ` ${data.errors.join(" ")}` : ""}`,
-            ...(withoutSheet > 0 ? { hint: "no-sheet" as const } : {}),
-          },
-        });
+        const notice: Notice = {
+          kind: data.numErrors > 0 || withoutSheet > 0 ? "error" : "info",
+          message: `Imported ${data.receiptInfosAdded} receipt${data.receiptInfosAdded === 1 ? "" : "s"}${errors}.${
+            withoutSheet > 0
+              ? ` ${withoutSheet} receipt${withoutSheet === 1 ? " has" : "s have"} no sheet for ${withoutSheet === 1 ? "its" : "their"} pay period and stayed in Gmail. Add the new pay-period sheet in the spreadsheet, then sync again.`
+              : ""
+          }${data.errors.length ? ` ${data.errors.join(" ")}` : ""}`,
+          ...(withoutSheet > 0 ? { hint: "no-sheet" as const } : {}),
+        };
+        const rows = data.importedRows ?? [];
+        if (rows.length > 0) {
+          // The rows can be opened from the notice, so it stays until dismissed (persisted)
+          const importNotice: ImportNotice = { ...notice, rows };
+          this.set({ offline: false, notice: null, importNotice }, true);
+        } else this.set({ offline: false, notice });
       } catch (error) {
         if (error instanceof ApiError) {
           const noSheet = /transaction sheet/i.test(error.message);

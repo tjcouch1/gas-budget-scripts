@@ -355,3 +355,26 @@ describe("CustomizeVariablesDialog", () => {
     expect(panel("emails")).not.toHaveClass("hidden");
   });
 });
+
+describe("CustomizeVariablesDialog wide layout scrolling", () => {
+  it("fills the dialog height on wide screens, with the rules and the test emails scrolling independently", async () => {
+    setup();
+    await screen.findByLabelText("Default type prefix");
+    const dialog = screen.getByRole("dialog", { name: "Customize variables" });
+    expect(dialog).toHaveClass(
+      "lg:h-[92vh]",
+      "lg:flex-col",
+      "lg:overflow-hidden",
+    );
+    const rules = screen.getByTestId("rules-column");
+    const tests = screen.getByTestId("tests-column");
+    for (const column of [rules, tests])
+      expect(column).toHaveClass("lg:min-h-0", "lg:overflow-y-auto");
+    expect(rules).toContainElement(screen.getByTestId("panel-rules"));
+    expect(tests).toContainElement(screen.getByTestId("panel-emails"));
+    expect(tests).toContainElement(screen.getByTestId("panel-results"));
+    expect(rules).not.toContainElement(tests);
+    // The grid and its parents give the columns a bounded height
+    expect(rules.parentElement).toHaveClass("lg:min-h-0", "lg:flex-1");
+  });
+});

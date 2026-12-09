@@ -71,7 +71,7 @@ export function Dialog({
         aria-modal="true"
         aria-label={title}
         style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
-        className={`pb-safe max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 pt-2 shadow-xl sm:rounded-2xl sm:pt-4 dark:bg-slate-900 ${wide === "xl" ? "sm:max-w-3xl lg:max-w-6xl" : wide ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
+        className={`pb-safe max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 pt-2 shadow-xl sm:rounded-2xl sm:pt-4 dark:bg-slate-900 ${wide === "xl" ? "sm:max-w-3xl lg:flex lg:h-[92vh] lg:max-w-6xl lg:flex-col lg:overflow-hidden" : wide ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
       >
         {dismissable && (
           <div
@@ -114,7 +114,14 @@ export function Dialog({
             </button>
           )}
         </div>
-        {children}
+        {/* "xl" fills the dialog height on wide screens so its columns can scroll on their own */}
+        {wide === "xl" ? (
+          <div className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+            {children}
+          </div>
+        ) : (
+          children
+        )}
       </div>
     </div>
   );
