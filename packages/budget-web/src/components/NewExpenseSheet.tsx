@@ -9,6 +9,7 @@ import {
 } from "../lib/preferences.ts";
 import { ChipChooser } from "./ChipChooser.tsx";
 import { EnvelopeChipChooser } from "./EnvelopeChipChooser.tsx";
+import { AmountInput } from "./AmountInput.tsx";
 import {
   Button,
   Dialog,
@@ -183,11 +184,10 @@ export function NewExpenseSheet({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <input
-            className={`${inputClass} ${costInvalid ? "border-red-500" : ""}`}
+          <AmountInput
+            className={costInvalid ? "border-red-500" : ""}
             aria-label="Cost"
             aria-invalid={costInvalid}
-            inputMode="decimal"
             placeholder="Amount, e.g. 12.34 or 4.23*2"
             value={draft.cost}
             onChange={(e) => setDraft({ cost: e.target.value })}
@@ -206,6 +206,7 @@ export function NewExpenseSheet({
             options={envelopeOptions}
             layoutOptions={envelopeLayoutOptions}
             envelopes={envelopes}
+            name={draft.name}
             value={draft.envelope}
             onSelect={(envelope) => setDraft({ envelope })}
             follow

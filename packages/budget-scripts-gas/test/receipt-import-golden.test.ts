@@ -171,10 +171,27 @@ describe("receipt import golden end state", () => {
     // Added with GitHub #1 (no receipt here lacks a sheet); the snapshot predates the field
     expect(sync.data.receiptsWithoutSheet).toBe(0);
     delete sync.data.receiptsWithoutSheet;
+    // Added with the imported-rows popup; the snapshot predates the field. Checked against the
+    // sheet below: one entry per added row, each matching the row now on its sheet
+    const importedRows: {
+      sheetName: string;
+      rowIndex: number;
+      fingerprint: string;
+    }[] = sync.data.importedRows;
+    delete sync.data.importedRows;
     expect(sync).toMatchSnapshot("syncReceipts response");
     expect(env.spreadsheet.dumpSheets()).toMatchSnapshot("sheets");
     expect(gmailState(threads)).toMatchSnapshot("gmail");
     const all = await api("getAllTransactions");
+    expect(importedRows).toHaveLength(sync.data.receiptInfosAdded);
+    for (const imported of importedRows) {
+      const sheet = all.data.sheets.find(
+        (s: { name: string }) => s.name === imported.sheetName,
+      );
+      expect(sheet.transactions[imported.rowIndex].fingerprint).toBe(
+        imported.fingerprint,
+      );
+    }
     expect(all).toMatchSnapshot("getAllTransactions response");
   });
 

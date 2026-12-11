@@ -19,7 +19,10 @@ import {
   test,
 } from "./helpers.ts";
 
-const UNCATEGORIZED_COUNT = CURRENT_PERIOD.filter((t) => !t.envelope).length;
+// Incomplete: missing any of envelope, cost, name, date, paid with (the demo rows only lack these two)
+const INCOMPLETE_COUNT = CURRENT_PERIOD.filter(
+  (t) => !t.envelope || !t.paidWith,
+).length;
 
 test.describe("connection and loading", () => {
   test("enters settings, tests the connection, saves, and loads the state", async ({
@@ -47,12 +50,12 @@ test.describe("connection and loading", () => {
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
 
     // Three pay-period sheets, plus "All" and the multi-period range options
-    await expect(page.getByLabel("Pay period").locator("option")).toHaveCount(
-      3 + 1 + PERIOD_RANGES.length,
-    );
     await expect(
-      page.getByRole("tab", { name: /^Uncategorized/ }),
-    ).toContainText(String(UNCATEGORIZED_COUNT));
+      page.getByLabel("Pay period", { exact: true }).locator("option"),
+    ).toHaveCount(3 + 1 + PERIOD_RANGES.length);
+    await expect(page.getByRole("tab", { name: /^Incomplete/ })).toContainText(
+      String(INCOMPLETE_COUNT),
+    );
     await expect(page.getByText("Sample Cafe").first()).toBeVisible();
     await expect(syncedPill(page)).toBeVisible();
   });
@@ -71,7 +74,7 @@ test.describe("connection and loading", () => {
   }) => {
     await connect(page);
     await page.reload();
-    await expect(page.getByLabel("Pay period")).toBeVisible();
+    await expect(page.getByLabel("Pay period", { exact: true })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const stored = await page.evaluate(() =>
       JSON.stringify(Object.entries(localStorage)),
@@ -855,7 +858,7 @@ test.describe("receipts", () => {
 test.describe("sheets without the optional variables", () => {
   test("an older tab degrades gracefully", async ({ page }) => {
     await connect(page);
-    const select = page.getByLabel("Pay period");
+    const select = page.getByLabel("Pay period", { exact: true });
     const oldest = await select.locator("option").last().getAttribute("value");
     await select.selectOption(oldest!);
 
@@ -891,7 +894,7 @@ test.describe("envelopes", () => {
 });
 
 test.describe("all pay periods", () => {
-  test("shows uncategorized rows of every tab and edits a row of another tab", async ({
+  test("shows incomplete rows of every tab and edits a row of another tab", async ({
     page,
     sheetName,
   }) => {
@@ -905,11 +908,13 @@ test.describe("all pay periods", () => {
     expect(names).toHaveLength(3);
     const previous = names[1];
 
-    await page.getByLabel("Pay period").selectOption({ label: "All" });
+    await page
+      .getByLabel("Pay period", { exact: true })
+      .selectOption({ label: "All" });
     // One heading per tab, newest first
     for (const name of names)
       await expect(page.getByRole("heading", { name })).toBeVisible();
-    // The previous tab's uncategorized "Faux Bakery" is now listed too
+    // The previous tab's incomplete "Faux Bakery" is now listed too
     await expect(page.getByText("Faux Bakery")).toHaveCount(2);
     // Searching spans every tab
     await page.getByLabel("Search").fill("Test Hardware");
@@ -947,7 +952,9 @@ test.describe("all pay periods", () => {
     await connect(page);
     const all = (await callApi({ action: "getAllTransactions" })).data;
     const previous: string = all.sheets[1].name;
-    await page.getByLabel("Pay period").selectOption({ label: "All" });
+    await page
+      .getByLabel("Pay period", { exact: true })
+      .selectOption({ label: "All" });
     await page.getByLabel("Search").fill("Faux Bakery");
     const dialog = page.getByRole("dialog");
     await page
@@ -1058,7 +1065,7 @@ test.describe("deleting", () => {
       "Test Hardware | Nails",
     );
     await expect(syncedPill(page)).toBeVisible();
-    // It was the only uncategorized Sample Cafe
+    // It was the only incomplete Sample Cafe
     await page.getByLabel("Search").fill("Sample Cafe");
     await expect(page.getByRole("button", { name: /Sample Cafe/ })).toHaveCount(
       0,
@@ -1123,7 +1130,7 @@ test.describe("deleting", () => {
 });
 
 test.describe("list shortcuts", () => {
-  test("sets the envelope of an uncategorized row from the list", async ({
+  test("sets the envelope of a row missing an envelope from the list", async ({
     page,
     sheetName,
   }) => {

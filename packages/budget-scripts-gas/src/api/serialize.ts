@@ -60,6 +60,14 @@ function formatCellDate(value: unknown, timeZone: string): string {
   return String(value ?? "").replace(/\s+$/, "");
 }
 
+/** The time of day as HH:mm in the spreadsheet time zone, or undefined when the cell has none (midnight, text). */
+function formatCellTime(value: unknown, timeZone: string): string | undefined {
+  if (!(value instanceof Date) || Number.isNaN(value.getTime()))
+    return undefined;
+  const time = Utilities.formatDate(value, timeZone, "HH:mm");
+  return time === "00:00" ? undefined : time;
+}
+
 /**
  * Formats a pay-period boundary from `getTransactionSheetInfos` as yyyy-MM-dd. Those dates are
  * parsed at GMT-06:00, so they are formatted at that fixed offset (formatting the end date in
@@ -164,9 +172,11 @@ export function readTransactionTable(sheet: Sheet): TransactionTable {
     const costValue = rowValues[COL.cost];
     const background = toText(backgrounds[r][COL.name]).toLowerCase();
     const groupHead = groupHeads[r];
+    const time = formatCellTime(rowValues[COL.date], timeZone);
     const dto: Omit<TransactionRowDto, "fingerprint"> = {
       rowIndex: r,
       date: formatCellDate(rowValues[COL.date], timeZone),
+      ...(time ? { time } : {}),
       name: toText(rowValues[COL.name]),
       cost:
         typeof costValue === "number" && Number.isFinite(costValue)

@@ -18,20 +18,47 @@ export interface ViewRow extends TransactionRowDto {
   key: string;
 }
 
-export type FilterId = "uncategorized" | "all" | "issues";
+export type FilterId = "incomplete" | "all" | "issues";
 
 export const FILTERS: { id: FilterId; label: string }[] = [
-  { id: "uncategorized", label: "Uncategorized" },
+  { id: "incomplete", label: "Incomplete" },
   { id: "all", label: "All" },
   { id: "issues", label: "Errors/Notes" },
 ];
+
+export type MissingField = "envelope" | "cost" | "name" | "date" | "paidWith";
+
+export const MISSING_FIELD_LABEL: Record<MissingField, string> = {
+  envelope: "No envelope",
+  cost: "No cost",
+  name: "No name",
+  date: "No date",
+  paidWith: "No paid with",
+};
+
+/** The required fields (envelope, cost, name, date, paid with) a row lacks, in display order. */
+export function missingFields(row: TransactionRowDto): MissingField[] {
+  const missing: MissingField[] = [];
+  if (row.envelope.trim() === "") missing.push("envelope");
+  if (row.cost === null && row.costDisplay.trim() === "") missing.push("cost");
+  if (row.name.trim() === "") missing.push("name");
+  if (row.date.trim() === "") missing.push("date");
+  if (row.paidWith.trim() === "") missing.push("paidWith");
+  return missing;
+}
+
+/** Lacks a required field. A row with every field blank is an empty sheet row, not a transaction. */
+export function isIncomplete(row: TransactionRowDto): boolean {
+  const n = missingFields(row).length;
+  return n > 0 && n < 5;
+}
 
 export function matchesFilter(row: ViewRow, filter: FilterId): boolean {
   switch (filter) {
     case "all":
       return true;
-    case "uncategorized":
-      return row.envelope.trim() === "";
+    case "incomplete":
+      return isIncomplete(row);
     case "issues":
       return row.isError || row.isNote || row.note.trim() !== "";
   }
@@ -79,6 +106,71 @@ export function groupRows(
       (r) => keep(r) || (matchesFilter(r, filter) && matchesSearch(r, query)),
     ),
   );
+}
+
+export type SortId =
+  | "sheet"
+  | "date-asc"
+  | "date-desc"
+  | "name-asc"
+  | "name-desc"
+  | "cost-asc"
+  | "cost-desc"
+  | "envelope-asc"
+  | "envelope-desc";
+
+export const SORTS: { id: SortId; label: string }[] = [
+  { id: "sheet", label: "Sheet order" },
+  { id: "date-asc", label: "Date (oldest first)" },
+  { id: "date-desc", label: "Date (newest first)" },
+  { id: "name-asc", label: "Name (A-Z)" },
+  { id: "name-desc", label: "Name (Z-A)" },
+  { id: "cost-asc", label: "Cost (low to high)" },
+  { id: "cost-desc", label: "Cost (high to low)" },
+  { id: "envelope-asc", label: "Envelope (A-Z)" },
+  { id: "envelope-desc", label: "Envelope (Z-A)" },
+];
+
+/**
+ * Orders groups by their parent row (the group's first row); children stay in sheet order under
+ * it. Pay periods keep their order (each one is sorted on its own). Rows lacking the sorted
+ * value go last in either direction. Ties keep sheet order.
+ */
+export function sortGroups(groups: RowGroup[], sort: SortId): RowGroup[] {
+  if (sort === "sheet") return groups;
+  const [field, dir] = sort.split("-") as [string, "asc" | "desc"];
+  const sign = dir === "asc" ? 1 : -1;
+  const valueOf = (row: ViewRow): string | number | null => {
+    switch (field) {
+      case "date":
+        return row.date || null;
+      case "name":
+        return row.name.trim() ? row.name.toLowerCase() : null;
+      case "cost":
+        return row.cost !== null && Number.isFinite(row.cost) ? row.cost : null;
+      default:
+        return row.envelope ? row.envelope.toLowerCase() : null;
+    }
+  };
+  const compare = (a: RowGroup, b: RowGroup): number => {
+    const x = valueOf(a.rows[0]);
+    const y = valueOf(b.rows[0]);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return x < y ? -sign : x > y ? sign : 0;
+  };
+  // Consecutive groups of one pay period form a run, sorted on its own
+  const result: RowGroup[] = [];
+  for (let i = 0; i < groups.length;) {
+    let j = i + 1;
+    while (
+      j < groups.length &&
+      groups[j].rows[0].sheetName === groups[i].rows[0].sheetName
+    )
+      j++;
+    result.push(...groups.slice(i, j).sort(compare));
+    i = j;
+  }
+  return result;
 }
 
 /** Non-null rows of a state, in sheet order. */
