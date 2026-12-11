@@ -7,7 +7,7 @@ import {
   type SplitItemInput,
   type TransactionChanges,
 } from "@budget/shared";
-import { formatCost, formatMoney } from "../lib/format.ts";
+import { formatCost, formatFullDate, formatMoney } from "../lib/format.ts";
 import {
   isGroupName,
   joinNameParts,
@@ -609,6 +609,7 @@ export function TransactionSheet(props: TransactionSheetProps) {
     props.envelopeOptions && (
       <EnvelopeChipChooser
         value={value}
+        name={parent.name}
         options={props.envelopeOptions}
         layoutOptions={props.envelopeLayoutOptions}
         envelopes={props.envelopes}
@@ -722,7 +723,9 @@ export function TransactionSheet(props: TransactionSheetProps) {
           {totalDraft !== null ? (
             <div className="mb-3">
               <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-                <span>{parent.date} · Total</span>
+                <span>
+                  <DateToggle date={parent.date} time={parent.time} /> · Total
+                </span>
                 <AmountInput
                   wrapperClassName="w-40 max-w-40"
                   className={totalError ? "border-red-500" : ""}
@@ -746,7 +749,7 @@ export function TransactionSheet(props: TransactionSheetProps) {
           ) : (
             <p className="mb-3 flex items-center gap-1 text-sm text-slate-600 dark:text-slate-400">
               <span>
-                {parent.date} ·{" "}
+                <DateToggle date={parent.date} time={parent.time} /> ·{" "}
                 {splitMode ? `Total ${formatMoney(total)}` : formatCost(parent)}
               </span>
               {totalEditable && (
@@ -968,5 +971,22 @@ export function TransactionSheet(props: TransactionSheetProps) {
         />
       )}
     </>
+  );
+}
+
+/** The row's date; pressing it shows the full date and time (or that no time is recorded). */
+function DateToggle({ date, time }: { date: string; time?: string }) {
+  const [full, setFull] = useState(false);
+  if (!date) return null;
+  return (
+    <button
+      type="button"
+      aria-expanded={full}
+      title="Show the full date and time"
+      onClick={() => setFull((v) => !v)}
+      className="rounded underline decoration-dotted underline-offset-2 hover:text-slate-900 dark:hover:text-slate-100"
+    >
+      {full ? formatFullDate(date, time) : date}
+    </button>
   );
 }

@@ -56,6 +56,9 @@ describe("cost display", () => {
         onClose={vi.fn()}
       />,
     );
-    expect(screen.getByText(/2026-03-05 · \$23\.00/)).toBeInTheDocument();
+    // The date is its own button now (press for the full date and time); the cost stays beside it
+    expect(
+      screen.getByRole("button", { name: "2026-03-05" }).parentElement,
+    ).toHaveTextContent(/2026-03-05 · \$23\.00/);
   });
 });

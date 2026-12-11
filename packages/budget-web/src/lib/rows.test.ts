@@ -9,7 +9,9 @@ import {
   isSplitChild,
   isSplitParent,
   orderEnvelopeOptions,
+  sortGroups,
   stateRows,
+  type SortId,
   type ViewRow,
 } from "./rows.ts";
 
@@ -159,5 +161,120 @@ describe("incomplete rows", () => {
     });
     expect(isIncomplete(blank)).toBe(false);
     expect(matchesFilter(blank, "incomplete")).toBe(false);
+  });
+});
+
+describe("sortGroups", () => {
+  const sortable = stateRows(
+    makeState([
+      makeRow(0, {
+        name: "banana",
+        date: "2026-03-05",
+        cost: 5,
+        envelope: "Gas",
+      }),
+      makeRow(1, {
+        name: "Target | milk",
+        date: "2026-03-04",
+        cost: 100,
+        splitGroupId: "g1",
+        envelope: "Food",
+      }),
+      makeRow(2, {
+        name: "Target | toy",
+        date: "2026-03-09",
+        cost: 1,
+        splitGroupId: "g1",
+        envelope: "Zoo",
+      }),
+      makeRow(3, {
+        name: "Apple",
+        date: "2026-03-07",
+        cost: 20,
+        envelope: "Bills",
+      }),
+      makeRow(4, { name: "cherry", date: "", cost: null, envelope: "" }),
+    ]),
+  );
+  const order = (sort: SortId) =>
+    sortGroups(groupRows(sortable, "all", ""), sort).map((g) =>
+      g.rows.map((r) => r.name).join("+"),
+    );
+
+  it("keeps sheet order by default", () => {
+    expect(order("sheet")).toEqual([
+      "banana",
+      "Target | milk+Target | toy",
+      "Apple",
+      "cherry",
+    ]);
+  });
+  it("sorts by name case-insensitively, groups by their parent", () => {
+    expect(order("name-asc")).toEqual([
+      "Apple",
+      "banana",
+      "cherry",
+      "Target | milk+Target | toy",
+    ]);
+    expect(order("name-desc")[0]).toBe("Target | milk+Target | toy");
+  });
+  it("sorts by date by the parent's date, blanks last either way", () => {
+    expect(order("date-asc")).toEqual([
+      "Target | milk+Target | toy",
+      "banana",
+      "Apple",
+      "cherry",
+    ]);
+    expect(order("date-desc")).toEqual([
+      "Apple",
+      "banana",
+      "Target | milk+Target | toy",
+      "cherry",
+    ]);
+  });
+  it("sorts by evaluated cost numerically, no cost last", () => {
+    expect(order("cost-asc")).toEqual([
+      "banana",
+      "Apple",
+      "Target | milk+Target | toy",
+      "cherry",
+    ]);
+    expect(order("cost-desc")).toEqual([
+      "Target | milk+Target | toy",
+      "Apple",
+      "banana",
+      "cherry",
+    ]);
+  });
+  it("sorts by envelope, no envelope last", () => {
+    expect(order("envelope-asc")).toEqual([
+      "Apple",
+      "Target | milk+Target | toy",
+      "banana",
+      "cherry",
+    ]);
+    expect(order("envelope-desc")).toEqual([
+      "banana",
+      "Target | milk+Target | toy",
+      "Apple",
+      "cherry",
+    ]);
+  });
+  it("sorts within each pay period, keeping periods in order", () => {
+    const mk = (sheetName: string, key: string, name: string): ViewRow => ({
+      ...makeRow(0, { name }),
+      sheetName,
+      key,
+    });
+    const groups = groupRows(
+      [mk("new", "a", "Zed"), mk("new", "b", "Abe"), mk("old", "c", "Bob")],
+      "all",
+      "",
+    );
+    expect(sortGroups(groups, "name-asc").map((g) => g.rows[0].name)).toEqual([
+      "Abe",
+      "Zed",
+      "Bob",
+    ]);
   });
 });

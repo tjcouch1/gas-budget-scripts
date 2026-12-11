@@ -2,6 +2,7 @@ import type { EnvelopeRowDto } from "@budget/shared";
 import { REMAIN_INDEX } from "../lib/rows.ts";
 import {
   getEnvelopeExpanded,
+  getRecentEnvelopesForName,
   recordRecentEnvelope,
   setEnvelopeExpanded,
   useEnvelopeChipValues,
@@ -55,6 +56,7 @@ export function EnvelopeChipChooser({
   disabled,
   follow = false,
   inline = false,
+  name,
 }: {
   value: string;
   /** Recently-used order, shown while collapsed. */
@@ -68,6 +70,11 @@ export function EnvelopeChipChooser({
   follow?: boolean;
   /** Titleless and always collapsed (the expanded preference is ignored), for use inside a list row. */
   inline?: boolean;
+  /**
+   * The transaction's name: its recent envelopes (shared by names with the same part before
+   * " | ") come first while collapsed, and choices are recorded under it.
+   */
+  name?: string;
 }) {
   const [chipValues] = useEnvelopeChipValues();
   const indexes =
@@ -76,14 +83,22 @@ export function EnvelopeChipChooser({
       : chipValues === "remaining"
         ? [REMAIN_INDEX]
         : [REMAIN_CUMUL_INDEX];
+  const ownRecents = name ? getRecentEnvelopesForName(name) : [];
+  const ordered =
+    ownRecents.length === 0
+      ? options
+      : [
+          ...ownRecents.filter((r) => options.includes(r)),
+          ...options.filter((o) => !ownRecents.includes(o)),
+        ];
   return (
     <ChipChooser
       label="Envelope"
-      options={options}
+      options={ordered}
       expandedOptions={layoutOptions ?? undefined}
       value={value}
       onSelect={(v) => {
-        recordRecentEnvelope(v);
+        recordRecentEnvelope(v, name);
         onSelect(v);
       }}
       disabled={disabled}

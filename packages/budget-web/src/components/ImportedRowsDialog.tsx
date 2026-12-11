@@ -235,7 +235,7 @@ export function ImportedRowsDialog({
                     onCategorize={(row, envelope) => {
                       const server = serverRowOf(entry.source, row);
                       if (!server) return;
-                      recordRecentEnvelope(envelope);
+                      recordRecentEnvelope(envelope, row.name);
                       engine.enqueueUpdate(ref.sheetName, server, {
                         envelope,
                       });

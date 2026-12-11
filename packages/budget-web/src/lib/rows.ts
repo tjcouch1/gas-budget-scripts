@@ -108,6 +108,71 @@ export function groupRows(
   );
 }
 
+export type SortId =
+  | "sheet"
+  | "date-asc"
+  | "date-desc"
+  | "name-asc"
+  | "name-desc"
+  | "cost-asc"
+  | "cost-desc"
+  | "envelope-asc"
+  | "envelope-desc";
+
+export const SORTS: { id: SortId; label: string }[] = [
+  { id: "sheet", label: "Sheet order" },
+  { id: "date-asc", label: "Date (oldest first)" },
+  { id: "date-desc", label: "Date (newest first)" },
+  { id: "name-asc", label: "Name (A-Z)" },
+  { id: "name-desc", label: "Name (Z-A)" },
+  { id: "cost-asc", label: "Cost (low to high)" },
+  { id: "cost-desc", label: "Cost (high to low)" },
+  { id: "envelope-asc", label: "Envelope (A-Z)" },
+  { id: "envelope-desc", label: "Envelope (Z-A)" },
+];
+
+/**
+ * Orders groups by their parent row (the group's first row); children stay in sheet order under
+ * it. Pay periods keep their order (each one is sorted on its own). Rows lacking the sorted
+ * value go last in either direction. Ties keep sheet order.
+ */
+export function sortGroups(groups: RowGroup[], sort: SortId): RowGroup[] {
+  if (sort === "sheet") return groups;
+  const [field, dir] = sort.split("-") as [string, "asc" | "desc"];
+  const sign = dir === "asc" ? 1 : -1;
+  const valueOf = (row: ViewRow): string | number | null => {
+    switch (field) {
+      case "date":
+        return row.date || null;
+      case "name":
+        return row.name.trim() ? row.name.toLowerCase() : null;
+      case "cost":
+        return row.cost !== null && Number.isFinite(row.cost) ? row.cost : null;
+      default:
+        return row.envelope ? row.envelope.toLowerCase() : null;
+    }
+  };
+  const compare = (a: RowGroup, b: RowGroup): number => {
+    const x = valueOf(a.rows[0]);
+    const y = valueOf(b.rows[0]);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return x < y ? -sign : x > y ? sign : 0;
+  };
+  // Consecutive groups of one pay period form a run, sorted on its own
+  const result: RowGroup[] = [];
+  for (let i = 0; i < groups.length;) {
+    let j = i + 1;
+    while (
+      j < groups.length &&
+      groups[j].rows[0].sheetName === groups[i].rows[0].sheetName
+    )
+      j++;
+    result.push(...groups.slice(i, j).sort(compare));
+    i = j;
+  }
+  return result;
+}
+
 /** Non-null rows of a state, in sheet order. */
 export function stateRows(state: PayPeriodStateDto | undefined): ViewRow[] {
   if (!state) return [];

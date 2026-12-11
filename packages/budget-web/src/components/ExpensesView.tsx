@@ -9,7 +9,10 @@ import {
   MISSING_FIELD_LABEL,
   missingFields,
   orderEnvelopeOptions,
+  SORTS,
+  sortGroups,
   type FilterId,
+  type SortId,
   type ViewRow,
 } from "../lib/rows.ts";
 import type { SyncEngine } from "../sync/engine.ts";
@@ -231,6 +234,7 @@ export function RowButton({
         <div className="w-full px-3 pb-2">
           <EnvelopeChipChooser
             inline
+            name={row.name}
             value={row.envelope}
             options={orderEnvelopeOptions(
               envelopeChoices,
@@ -299,6 +303,13 @@ export function ExpensesView({
     setFilterState(next);
     setExpensesFilterSettings({ filter: next });
   };
+  const [sort, setSortState] = useState<SortId>(
+    () => getExpensesFilterSettings().sort,
+  );
+  const setSort = (next: SortId) => {
+    setSortState(next);
+    setExpensesFilterSettings({ sort: next });
+  };
   const setQuery = (next: string) => {
     setQueryState(next);
     setExpensesFilterSettings({ search: next });
@@ -356,8 +367,12 @@ export function ExpensesView({
     return map;
   }, [rows, conflicts, offline, recentlySaved]);
   const groups = useMemo(
-    () => groupRows(rows, filter, query, (r) => statuses.has(r.key)),
-    [rows, filter, query, statuses],
+    () =>
+      sortGroups(
+        groupRows(rows, filter, query, (r) => statuses.has(r.key)),
+        sort,
+      ),
+    [rows, filter, query, statuses, sort],
   );
   const counts = useMemo(() => {
     const result = {} as Record<FilterId, number>;
@@ -423,7 +438,7 @@ export function ExpensesView({
       (t) => t?.rowIndex === row.rowIndex,
     );
     if (!server) return;
-    recordRecentEnvelope(envelope);
+    recordRecentEnvelope(envelope, row.name);
     engine.enqueueUpdate(sheet?.name ?? state?.sheetName ?? sheetName, server, {
       envelope,
     });
@@ -476,6 +491,18 @@ export function ExpensesView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          <select
+            aria-label="Sort"
+            className={`${inputClass} w-auto max-w-40 shrink-0`}
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortId)}
+          >
+            {SORTS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
         </div>
         <div
           className="flex gap-2 overflow-x-auto"

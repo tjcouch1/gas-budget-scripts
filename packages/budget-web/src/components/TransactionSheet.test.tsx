@@ -8,6 +8,8 @@ import {
   DETAILS_OPEN_KEY,
   ENVELOPE_EXPANDED_KEY,
   PAID_WITH_EXPANDED_KEY,
+  getRecentEnvelopesForName,
+  recordRecentEnvelope,
 } from "../lib/preferences.ts";
 
 const row = (i: number, over: Partial<ViewRow> = {}): ViewRow => ({
@@ -282,5 +284,59 @@ describe("TransactionSheet amount inputs", () => {
       "decimal",
     );
     expect(fullKeyboard()).toHaveLength(1);
+  });
+});
+
+describe("TransactionSheet date and time", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("toggles the full date and time when the date is pressed", async () => {
+    const user = setup([
+      row(0, { name: "Aldi", date: "2026-12-09", time: "15:42" }),
+    ]);
+    const toggle = screen.getByRole("button", { name: "2026-12-09" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    const expanded = screen.getByRole("button", {
+      name: "Wed, Dec 9, 2026, 3:42 PM",
+    });
+    expect(expanded).toHaveAttribute("aria-expanded", "true");
+    await user.click(expanded);
+    expect(screen.getByRole("button", { name: "2026-12-09" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("says no time is recorded for a date-only row", async () => {
+    const user = setup([row(0, { name: "Aldi", date: "2026-12-09" })]);
+    await user.click(screen.getByRole("button", { name: "2026-12-09" }));
+    expect(
+      screen.getByRole("button", {
+        name: "Wed, Dec 9, 2026 (no time recorded)",
+      }),
+    ).toBeVisible();
+  });
+});
+
+describe("TransactionSheet recents per name", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("lists the name's recent envelopes first and records the choice", async () => {
+    recordRecentEnvelope("Gas", "Aldi");
+    const onUpdate = vi.fn();
+    const user = setup([row(0, { name: "Aldi | cart" })], { onUpdate });
+    const chips = () =>
+      within(screen.getByRole("group", { name: "Envelope" }))
+        .getAllByRole("button", { pressed: false })
+        .map((b) => b.textContent?.replace(/\$.*/, ""));
+    expect(chips()[0]).toMatch(/^Gas/);
+    await user.click(
+      within(screen.getByRole("group", { name: "Envelope" })).getByRole(
+        "button",
+        { name: /^Groceries/ },
+      ),
+    );
+    expect(getRecentEnvelopesForName("aldi")).toEqual(["Groceries", "Gas"]);
   });
 });

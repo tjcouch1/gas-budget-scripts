@@ -1,3 +1,4 @@
+import { buildFeedbackUrl } from "../lib/feedback.ts";
 import { useEffect, useRef, useState } from "react";
 import type { Services } from "../services.ts";
 import {
@@ -271,7 +272,15 @@ export function SettingsDialog({
         </Button>
         <Button onClick={() => void clearData()}>Clear local data</Button>
       </div>
-      <p className="mt-4 text-xs text-slate-500">
+      <p className="mt-4 flex gap-4 text-xs text-slate-500">
+        <a
+          className="underline"
+          href={buildFeedbackUrl()}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Send feedback
+        </a>
         <a
           className="underline"
           href="./licenses.html"

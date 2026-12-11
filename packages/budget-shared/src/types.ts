@@ -243,6 +243,11 @@ export interface TransactionRowDto {
   rowIndex: number;
   /** yyyy-MM-dd in the spreadsheet time zone, or "". */
   date: string;
+  /**
+   * HH:mm (24-hour) in the spreadsheet time zone, only when the date cell holds a time of day
+   * (e.g. an imported receipt's email time). Display only: not part of the fingerprint.
+   */
+  time?: string;
   name: string;
   cost: number | null;
   costFormula: string | null;

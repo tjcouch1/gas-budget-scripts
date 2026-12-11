@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { FILTERS, type FilterId } from "./rows.ts";
+import { getSplitGroupKey } from "@budget/shared";
+import { FILTERS, SORTS, type FilterId, type SortId } from "./rows.ts";
 
 /** Per-device preference (not a secret): whether Envelope choosers start expanded. */
 export const ENVELOPE_EXPANDED_KEY = "budget.envelopeExpanded";
@@ -62,15 +63,81 @@ export function getRecentEnvelopes(): string[] {
   }
 }
 
-/** Moves the envelope to the front of the recently-used list. */
-export function recordRecentEnvelope(name: string): void {
-  if (!name) return;
+/**
+ * Per-device recently chosen envelopes of each transaction name: [nameKey, envelopes...] entries,
+ * the most recently used name first, capped so storage stays bounded. Kept apart from the global
+ * list above, which stays as it was.
+ */
+export const RECENT_ENVELOPES_BY_NAME_KEY = "budget.recentEnvelopesByName";
+const RECENT_NAMES_MAX = 200;
+const RECENT_PER_NAME_MAX = 10;
+
+/** What names share recents: the part before " | ", trimmed, case-insensitive. */
+export function envelopeNameKey(name: string): string {
+  return getSplitGroupKey(name).trim().toLowerCase();
+}
+
+function readRecentsByName(): [string, string[]][] {
   try {
-    const next = [name, ...getRecentEnvelopes().filter((n) => n !== name)];
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(RECENT_ENVELOPES_BY_NAME_KEY) ?? "[]",
+    );
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (e): e is [string, string[]] =>
+        Array.isArray(e) &&
+        typeof e[0] === "string" &&
+        Array.isArray(e[1]) &&
+        e[1].every((x: unknown) => typeof x === "string"),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** The envelopes last chosen for this transaction name, most recent first. */
+export function getRecentEnvelopesForName(name: string): string[] {
+  const key = envelopeNameKey(name);
+  if (!key) return [];
+  return readRecentsByName().find(([k]) => k === key)?.[1] ?? [];
+}
+
+/**
+ * Moves the envelope to the front of the recently-used list, and (given the transaction's name)
+ * of that name's own list.
+ */
+export function recordRecentEnvelope(envelope: string, name = ""): void {
+  if (!envelope) return;
+  try {
+    const next = [
+      envelope,
+      ...getRecentEnvelopes().filter((n) => n !== envelope),
+    ];
     localStorage.setItem(
       RECENT_ENVELOPES_KEY,
       JSON.stringify(next.slice(0, RECENT_ENVELOPES_MAX)),
     );
+    const key = envelopeNameKey(name);
+    if (key) {
+      const entries = readRecentsByName();
+      const own = entries.find(([k]) => k === key)?.[1] ?? [];
+      const updated: [string, string[]] = [
+        key,
+        [envelope, ...own.filter((n) => n !== envelope)].slice(
+          0,
+          RECENT_PER_NAME_MAX,
+        ),
+      ];
+      localStorage.setItem(
+        RECENT_ENVELOPES_BY_NAME_KEY,
+        JSON.stringify(
+          [updated, ...entries.filter(([k]) => k !== key)].slice(
+            0,
+            RECENT_NAMES_MAX,
+          ),
+        ),
+      );
+    }
   } catch {
     // storage unavailable: the order just does not persist
   }
@@ -119,11 +186,13 @@ const EXPENSES_FILTER_VERSION = 1;
 export interface ExpensesFilterSettings {
   filter: FilterId;
   search: string;
+  sort: SortId;
 }
 
 const DEFAULT_EXPENSES_FILTER: ExpensesFilterSettings = {
   filter: "incomplete",
   search: "",
+  sort: "sheet",
 };
 
 function readStoredFilterObject(): Record<string, unknown> {
@@ -148,6 +217,7 @@ export function getExpensesFilterSettings(): ExpensesFilterSettings {
       typeof stored.search === "string"
         ? stored.search
         : DEFAULT_EXPENSES_FILTER.search,
+    sort: SORTS.find((x) => x.id === stored.sort)?.id ?? "sheet",
   };
 }
 

@@ -109,3 +109,25 @@ describe("the import notice", () => {
     expect(engine.getSnapshot().notice?.message).toBe("Imported 0 receipts.");
   });
 });
+
+describe("importing while an earlier request is still pending", () => {
+  it("shows the importing state at once, then imports after the earlier request finishes", async () => {
+    let releaseState!: () => void;
+    const gate = new Promise<void>((resolve) => (releaseState = resolve));
+    const sent: string[] = [];
+    const engine = newEngine(async (req) => {
+      sent.push(req.action);
+      if (req.action === "getState") await gate;
+      return handler(req);
+    });
+    const refreshing = engine.refresh(SHEET);
+    const importing = engine.syncReceipts();
+    // Nothing has been awaited: the state is already set
+    expect(engine.getSnapshot().syncingReceipts).toBe(true);
+    expect(sent).not.toContain("syncReceipts");
+    releaseState();
+    await Promise.all([refreshing, importing]);
+    expect(sent).toEqual(["getState", "syncReceipts"]);
+    expect(engine.getSnapshot().syncingReceipts).toBe(false);
+  });
+});

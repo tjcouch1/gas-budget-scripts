@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import pkg from "./package.json" with { type: "json" };
 
 // GitHub Pages serves the site under /<repo-name>/. The deploy workflow passes
 // PAGES_BASE; the default matches the repository name (web-plan.md section 4.5). The dev server
@@ -10,6 +11,7 @@ export default defineConfig(({ command }) => ({
   base:
     process.env.PAGES_BASE ??
     (command === "serve" ? "/" : "/gas-budget-scripts/"),
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
     react(),
     tailwindcss(),

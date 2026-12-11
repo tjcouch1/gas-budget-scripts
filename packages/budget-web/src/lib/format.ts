@@ -27,3 +27,39 @@ export function formatCost(row: {
     ? formatMoney(row.cost)
     : row.costDisplay;
 }
+
+/**
+ * "2026-12-09" + "15:42" -> "Wed, Dec 9, 2026, 3:42 PM". Without a time (date-only value or
+ * midnight) it says so. Both are wall-clock values of the spreadsheet time zone, so they are
+ * formatted as UTC to avoid any device time zone shift.
+ */
+export function formatFullDate(iso: string, time?: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const t = time ? /^(\d{2}):(\d{2})$/.exec(time) : null;
+  const d = new Date(
+    Date.UTC(
+      Number(m[1]),
+      Number(m[2]) - 1,
+      Number(m[3]),
+      t ? Number(t[1]) : 0,
+      t ? Number(t[2]) : 0,
+    ),
+  );
+  const day = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(d);
+  if (!t) return `${day} (no time recorded)`;
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    hour: "numeric",
+    minute: "2-digit",
+  })
+    .format(d)
+    .replace(/\s/g, " ");
+  return `${day}, ${clock}`;
+}

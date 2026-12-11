@@ -7,6 +7,10 @@ import { ExpensesView } from "./ExpensesView.tsx";
 import type { SyncEngine } from "../sync/engine.ts";
 import { buildViewRows } from "../sync/optimistic.ts";
 import { makeRow, makeState } from "../test/fixtures.ts";
+import {
+  getRecentEnvelopesForName,
+  recordRecentEnvelope,
+} from "../lib/preferences.ts";
 
 const SHEET = "3/3/26 - 3/16/26";
 const PERIOD = { startDate: "2026-03-03", endDate: "2026-03-16" };
@@ -414,5 +418,36 @@ describe("NewExpenseSheet amount keyboard", () => {
       screen.getByRole("button", { name: "Use full keyboard" }),
     );
     await waitFor(() => expect(cost).toHaveAttribute("inputmode", "text"));
+  });
+});
+
+describe("NewExpenseSheet recents per name", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("lists the typed name's recent envelopes first and records the choice under it", async () => {
+    recordRecentEnvelope("Gas", "Shell");
+    const user = userEvent.setup();
+    render(
+      <NewExpenseSheet
+        period={PERIOD}
+        envelopeOptions={["Groceries", "Household", "Gas"]}
+        paidWithOptions={["Credit"]}
+        today="2026-03-07"
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const group = () => screen.getByRole("group", { name: "Envelope" });
+    const labels = () =>
+      within(group())
+        .getAllByRole("button", { pressed: false })
+        .map((b) => b.textContent);
+    expect(labels()).toEqual(["Groceries", "Household", "Gas"]);
+    await user.type(screen.getByLabelText("Name"), "SHELL | snack");
+    expect(labels()).toEqual(["Gas", "Groceries", "Household"]);
+    await user.click(
+      within(group()).getByRole("button", { name: "Household" }),
+    );
+    expect(getRecentEnvelopesForName("shell")).toEqual(["Household", "Gas"]);
   });
 });

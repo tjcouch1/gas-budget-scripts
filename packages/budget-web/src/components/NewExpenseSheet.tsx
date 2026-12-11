@@ -206,6 +206,7 @@ export function NewExpenseSheet({
             options={envelopeOptions}
             layoutOptions={envelopeLayoutOptions}
             envelopes={envelopes}
+            name={draft.name}
             value={draft.envelope}
             onSelect={(envelope) => setDraft({ envelope })}
             follow

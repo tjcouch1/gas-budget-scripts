@@ -127,3 +127,74 @@ describe("expenses filter persistence", () => {
     ).toMatchObject({ filter: "issues", search: "abc" });
   });
 });
+
+describe("sorting", () => {
+  beforeEach(() => localStorage.clear());
+
+  const state = () =>
+    makeState([
+      makeRow(0, { name: "banana", cost: 5, envelope: "Gas" }),
+      makeRow(1, { name: "Apple", cost: 20, envelope: "Gas" }),
+      makeRow(2, {
+        name: "Target | a",
+        cost: 3,
+        splitGroupId: "g",
+        envelope: "Gas",
+      }),
+      makeRow(3, {
+        name: "Target | b",
+        cost: 1,
+        splitGroupId: "g",
+        envelope: "Gas",
+      }),
+    ]);
+  const names = () =>
+    [...document.querySelectorAll("[data-row-key]")].map(
+      (el) => el.querySelector(".font-medium")?.textContent,
+    );
+
+  it("lists rows in sheet order by default, with a Sort control", async () => {
+    localStorage.setItem(
+      "budget.expensesFilter",
+      JSON.stringify({ filter: "all" }),
+    );
+    setup(state());
+    expect(names()).toEqual(["banana", "Apple", "Target | a", "Target | b"]);
+    expect(screen.getByLabelText("Sort")).toHaveValue("sheet");
+  });
+
+  it("sorts by the chosen option, keeping split children together, and remembers it", async () => {
+    localStorage.setItem(
+      "budget.expensesFilter",
+      JSON.stringify({ filter: "all" }),
+    );
+    const { user } = setup(state());
+    await user.selectOptions(screen.getByLabelText("Sort"), "name-asc");
+    expect(names()).toEqual(["Apple", "banana", "Target | a", "Target | b"]);
+    await user.selectOptions(screen.getByLabelText("Sort"), "name-desc");
+    expect(names()).toEqual(["Target | a", "Target | b", "banana", "Apple"]);
+    expect(
+      JSON.parse(localStorage.getItem("budget.expensesFilter")!).sort,
+    ).toBe("name-desc");
+  });
+
+  it("Show in All still highlights the row while sorted", async () => {
+    localStorage.setItem(
+      "budget.expensesFilter",
+      JSON.stringify({ filter: "incomplete", sort: "name-desc" }),
+    );
+    const { user } = setup(
+      makeState([
+        makeRow(0, { name: "banana", envelope: "" }),
+        makeRow(1, { name: "Apple", envelope: "Gas" }),
+      ]),
+    );
+    await user.click(screen.getByRole("button", { name: "Show in All" }));
+    expect(screen.getByRole("tab", { name: /^All/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(rowOf("banana")).toHaveClass("ring-teal-500");
+    expect(names()).toEqual(["banana", "Apple"]);
+  });
+});

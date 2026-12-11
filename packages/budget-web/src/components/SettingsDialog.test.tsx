@@ -322,3 +322,15 @@ describe("SettingsDialog inline envelope chips", () => {
     expect(localStorage.getItem("budget.inlineEnvelopeChips")).toBe("1");
   });
 });
+
+describe("SettingsDialog feedback", () => {
+  it("links to a prefilled new GitHub issue in a new tab", async () => {
+    await setup();
+    const link = screen.getByRole("link", { name: "Send feedback" });
+    expect(link.getAttribute("href")).toMatch(
+      /^https:\/\/github\.com\/tjcouch1\/gas-budget-scripts\/issues\/new\?/,
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+});

@@ -346,6 +346,8 @@ export class SyncEngine {
     }
   }
 
+  private receiptsPromise: Promise<void> | null = null;
+
   private run<T>(fn: () => Promise<T>): Promise<T> {
     const result = this.tail.then(fn, fn);
     this.tail = result.catch(() => undefined);
@@ -1377,10 +1379,15 @@ export class SyncEngine {
 
   // ---- receipts ----------------------------------------------------------
 
-  /** Imports Gmail receipts. Online only (it is not queued). */
+  /**
+   * Imports Gmail receipts. Online only (it is not queued). The importing state is set at once;
+   * the request itself waits its turn behind earlier requests (e.g. the startup refresh), so a
+   * stale pull cannot land after the import's fresh state.
+   */
   syncReceipts(options?: { mark?: boolean }): Promise<void> {
-    return this.run(async () => {
-      this.set({ syncingReceipts: true });
+    if (this.receiptsPromise) return this.receiptsPromise;
+    this.set({ syncingReceipts: true });
+    const promise = this.run(async () => {
       try {
         const { data } = await this.options.callApi<SyncReceiptsResultDto>({
           action: "syncReceipts",
@@ -1434,6 +1441,10 @@ export class SyncEngine {
       } finally {
         this.set({ syncingReceipts: false });
       }
+    }).finally(() => {
+      this.receiptsPromise = null;
     });
+    this.receiptsPromise = promise;
+    return promise;
   }
 }

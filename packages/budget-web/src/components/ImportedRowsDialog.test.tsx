@@ -6,7 +6,10 @@ import { ImportedRowsDialog } from "./ImportedRowsDialog.tsx";
 import type { SyncEngine } from "../sync/engine.ts";
 import type { EngineSnapshot, ImportNotice } from "../sync/types.ts";
 import { makeRow, makeState } from "../test/fixtures.ts";
-import { setInlineEnvelopeChips } from "../lib/preferences.ts";
+import {
+  getRecentEnvelopesForName,
+  setInlineEnvelopeChips,
+} from "../lib/preferences.ts";
 
 const SHEET = "3/3/26 - 3/16/26";
 const OLDER = "2/17/26 - 3/2/26";
@@ -176,5 +179,32 @@ describe("ImportedRowsDialog", () => {
     expect(screen.getByText("Older shop").closest("li")).toHaveTextContent(
       /Loading/,
     );
+  });
+});
+
+describe("ImportedRowsDialog recents per name", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("records a dropdown choice under the row's name, and orders chips by it", async () => {
+    setInlineEnvelopeChips(false);
+    const { user } = setup(
+      notice([refOf(shop)]),
+      snapshotWith([makeRow(0), shop]),
+    );
+    await user.selectOptions(screen.getByLabelText("Envelope for Shop"), "Gas");
+    expect(getRecentEnvelopesForName("Shop | thing")).toEqual(["Gas"]);
+  });
+
+  it("records an inline chip choice under the row's name", async () => {
+    setInlineEnvelopeChips(true);
+    const { user } = setup(
+      notice([refOf(shop)]),
+      snapshotWith([makeRow(0), shop]),
+    );
+    const chips = within(rowOf("Shop")).getByRole("group", {
+      name: "Envelope",
+    });
+    await user.click(within(chips).getByRole("button", { name: /^Gas/ }));
+    expect(getRecentEnvelopesForName("shop")).toEqual(["Gas"]);
   });
 });

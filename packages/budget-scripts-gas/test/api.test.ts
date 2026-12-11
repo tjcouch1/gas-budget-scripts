@@ -283,6 +283,40 @@ describe("API key setup", () => {
   });
 });
 
+describe("getState transaction time", () => {
+  it("adds the time of day (spreadsheet time zone) only when the date cell has one", async () => {
+    sheet.seed("A5", [
+      [
+        new Date("2024-02-20T21:42:00Z"),
+        "Receipt",
+        5,
+        "=BALANCE(0)",
+        "",
+        "Credit",
+        "",
+      ],
+      [
+        new Date("2024-02-21T06:00:00Z"),
+        "Midnight",
+        5,
+        "=BALANCE(1)",
+        "",
+        "Credit",
+        "",
+      ],
+      ["2024-02-22", "Typed text", 5, "=BALANCE(2)", "", "Credit", ""],
+    ]);
+    const { transactions } = await getState();
+    expect(transactions[0]).toMatchObject({
+      date: "2024-02-20",
+      time: "15:42",
+    });
+    expect(transactions[1].date).toBe("2024-02-21");
+    expect(transactions[1]).not.toHaveProperty("time");
+    expect(transactions[2]).not.toHaveProperty("time");
+  });
+});
+
 describe("getState", () => {
   beforeEach(() => {
     sheet.seed("A5", [
@@ -336,6 +370,7 @@ describe("getState", () => {
     expect(parent).toEqual({
       rowIndex: 0,
       date: "2024-02-20",
+      time: "06:00",
       name: "Store | ",
       cost: null,
       costFormula: "=5.5-R[1]C[0]",
