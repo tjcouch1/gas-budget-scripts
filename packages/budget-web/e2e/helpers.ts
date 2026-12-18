@@ -61,6 +61,9 @@ export const backend = {
   variables: () => debug<[string, unknown][]>("variables"),
   setVariable: (key: string, value: string) =>
     debug("variable", { key, value }),
+  /** Sets a Script Property (e.g. BUDGET_SITE); reset restores the defaults */
+  setScriptProperty: (key: string, value: string) =>
+    debug("property", { key, value }),
   addThreads: (threads: object[]) => debug("receipts", { threads }),
   threads: () =>
     debug<{ subject: string; labels: string[]; archived: boolean }[]>(

@@ -148,3 +148,95 @@ describe("CredentialVault in an insecure context (no crypto.subtle)", () => {
     }
   });
 });
+
+describe("CredentialVault with a Google session", () => {
+  const SESSION = "s1.00000000-0000-4000-8000-000000000001." + "ab".repeat(32);
+  const signedIn = {
+    gasWebAppUrl: URL,
+    session: SESSION,
+    email: "editor@example.com",
+    role: "editor" as const,
+  };
+
+  it("round-trips a session credential and stores it only encrypted", async () => {
+    const store = new MemoryKeyValueStore();
+    const vault = new CredentialVault(store);
+    await vault.save(signedIn);
+    expect(await vault.load()).toEqual(signedIn);
+    const blob = store.data.get("credential-blob") as Blob;
+    const bytes = new TextDecoder("latin1").decode(blob.ciphertext);
+    expect(bytes).not.toContain(SESSION);
+    expect(bytes).not.toContain("editor@example.com");
+  });
+
+  it("still loads credentials saved before Google sign-in ({url, apiKey})", async () => {
+    const vault = new CredentialVault(new MemoryKeyValueStore());
+    await vault.save({ gasWebAppUrl: URL, apiKey: KEY });
+    expect(await vault.load()).toEqual({ gasWebAppUrl: URL, apiKey: KEY });
+  });
+
+  it("requires an API key or a session", async () => {
+    const vault = new CredentialVault(new MemoryKeyValueStore());
+    await expect(vault.save({ gasWebAppUrl: URL })).rejects.toThrow(
+      /API key is required/,
+    );
+  });
+
+  it("keeps the pending sign-in encrypted until it is taken once", async () => {
+    const store = new MemoryKeyValueStore();
+    const vault = new CredentialVault(store);
+    const pending = {
+      state: "S".repeat(43),
+      nonce: "N".repeat(43),
+      verifier: "V".repeat(64),
+      gasWebAppUrl: URL,
+      redirectUri: "https://app.example.com/",
+      createdAt: 1,
+    };
+    await vault.savePending(pending);
+    const raw = JSON.stringify(
+      [...store.data.values()].map((v) =>
+        v && typeof v === "object" && "ciphertext" in v
+          ? new TextDecoder("latin1").decode((v as Blob).ciphertext)
+          : v,
+      ),
+    );
+    expect(raw).not.toContain("V".repeat(64));
+    expect(await vault.loadPending()).toEqual(pending);
+    await vault.clearPending();
+    expect(await vault.loadPending()).toBeNull();
+  });
+
+  it("forget also drops a pending sign-in", async () => {
+    const vault = new CredentialVault(new MemoryKeyValueStore());
+    await vault.save(signedIn);
+    await vault.savePending({
+      state: "S".repeat(43),
+      nonce: "N".repeat(43),
+      verifier: "V".repeat(64),
+      gasWebAppUrl: URL,
+      redirectUri: "https://app.example.com/",
+      createdAt: 1,
+    });
+    await vault.forget();
+    expect(await vault.load()).toBeNull();
+    expect(await vault.loadPending()).toBeNull();
+  });
+
+  it("keeps sessions and pending sign-ins in memory only in an insecure context", async () => {
+    const store = new MemoryKeyValueStore();
+    const vault = new CredentialVault(store, { persistent: false });
+    await vault.save(signedIn);
+    await vault.savePending({
+      state: "S".repeat(43),
+      nonce: "N".repeat(43),
+      verifier: "V".repeat(64),
+      gasWebAppUrl: URL,
+      redirectUri: "https://app.example.com/",
+      createdAt: 1,
+    });
+    expect(store.data.size).toBe(0);
+    expect(await vault.load()).toEqual(signedIn);
+    expect((await vault.loadPending())?.verifier).toBe("V".repeat(64));
+  });
+});

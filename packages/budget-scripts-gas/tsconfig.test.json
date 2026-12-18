@@ -8,6 +8,7 @@
     "test/**/*",
     "dev/**/*",
     "scripts/dev-server.ts",
+    "scripts/build-site.ts",
     "vitest.config.ts"
   ]
 }

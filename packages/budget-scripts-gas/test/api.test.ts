@@ -173,8 +173,111 @@ describe("doGet", () => {
     expect(output.getMimeType()).toBe("JSON");
     expect(JSON.parse(output.getContent())).toEqual({
       ok: true,
-      data: { service: "budget-api", apiVersion: 1 },
+      data: { service: "budget-api", apiVersion: 1, site: "prod" },
     });
+  });
+
+  it("reports the test site when BUDGET_SITE is test", async () => {
+    env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", "test");
+    const { doGet } = await load();
+    const output = doGet() as unknown as MockTextOutput;
+    expect(JSON.parse(output.getContent()).data.site).toBe("test");
+  });
+});
+
+describe("site guard (BUDGET_SITE)", () => {
+  const WRONG_SITE = {
+    ok: false,
+    error: { code: "wrong_site" },
+  };
+
+  it("serves prod requests (no site) on a sheet without BUDGET_SITE, as before", async () => {
+    expect((await api("getState")).ok).toBe(true);
+    expect((await api("getState", { site: "prod" })).ok).toBe(true);
+    env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", "prod");
+    expect((await api("getState")).ok).toBe(true);
+  });
+
+  it("refuses the test site on the real sheet", async () => {
+    const res = await api("getState", { site: "test" });
+    expect(res).toMatchObject(WRONG_SITE);
+    expect(res.error.message).toMatch(/test site/i);
+    env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", "prod");
+    expect(await api("getState", { site: "test" })).toMatchObject(WRONG_SITE);
+  });
+
+  it("refuses the prod site on the test sheet", async () => {
+    env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", "test");
+    expect(await api("getState")).toMatchObject(WRONG_SITE);
+    expect(await api("getState", { site: "prod" })).toMatchObject(WRONG_SITE);
+    expect((await api("getState", { site: "test" })).ok).toBe(true);
+  });
+
+  describe("build-time site (BUDGET_SITE when building)", () => {
+    const g = globalThis as { __BUDGET_SITE__?: string };
+    afterEach(() => {
+      delete g.__BUDGET_SITE__;
+    });
+
+    it("a test build serves the test site without the Script Property", async () => {
+      g.__BUDGET_SITE__ = "test";
+      expect(await api("getState")).toMatchObject(WRONG_SITE);
+      expect((await api("getState", { site: "test" })).ok).toBe(true);
+      const { doGet } = await load();
+      const output = doGet() as unknown as MockTextOutput;
+      expect(JSON.parse(output.getContent()).data.site).toBe("test");
+    });
+
+    it("the Script Property overrides the build-time site", async () => {
+      g.__BUDGET_SITE__ = "test";
+      env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", "prod");
+      expect((await api("getState")).ok).toBe(true);
+      g.__BUDGET_SITE__ = "prod";
+      env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", "test");
+      expect((await api("getState", { site: "test" })).ok).toBe(true);
+    });
+
+    it("a blank Script Property falls back to the build-time site", async () => {
+      g.__BUDGET_SITE__ = "test";
+      env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", " ");
+      expect((await api("getState", { site: "test" })).ok).toBe(true);
+    });
+
+    it("a prod or unset build stays prod", async () => {
+      g.__BUDGET_SITE__ = "";
+      expect((await api("getState")).ok).toBe(true);
+      g.__BUDGET_SITE__ = "prod";
+      expect((await api("getState")).ok).toBe(true);
+    });
+  });
+
+  it("refuses writes from the wrong site without touching the sheet", async () => {
+    const before = snapshot(sheet);
+    const res = await api("addTransaction", {
+      site: "test",
+      sheetName: SHEET,
+      clientRequestId: "r1",
+      row: { date: "2024-02-20", name: "X", cost: "1" },
+    });
+    expect(res).toMatchObject(WRONG_SITE);
+    expect(snapshot(sheet)).toEqual(before);
+  });
+
+  it("rejects an unknown site value", async () => {
+    expect((await api("getState", { site: "staging" })).error).toEqual({
+      code: "bad_request",
+      message: "site must be prod or test",
+    });
+  });
+
+  it("checks auth before the site", async () => {
+    const res = await call({
+      apiVersion: 1,
+      apiKey: "nope",
+      action: "getState",
+      site: "test",
+    });
+    expect(res.error.code).toBe("unauthorized");
   });
 });
 

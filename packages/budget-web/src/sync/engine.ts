@@ -593,10 +593,7 @@ export class SyncEngine {
         notice: {
           kind: "error",
           message: error.message,
-          hint:
-            error.code === "unauthorized" || error.code === "not_configured"
-              ? "settings"
-              : undefined,
+          hint: error.needsSettings ? "settings" : undefined,
         },
       });
       return;
@@ -1237,12 +1234,9 @@ export class SyncEngine {
     const notice: Notice = {
       kind: "error",
       message: `A change was rejected: ${error.message}`,
-      hint:
-        error.code === "unauthorized" || error.code === "not_configured"
-          ? "settings"
-          : undefined,
+      hint: error.needsSettings ? "settings" : undefined,
     };
-    if (error.code === "unauthorized" || error.code === "not_configured") {
+    if (error.needsSettings) {
       // Keep the change queued; it can be retried once the credentials are fixed.
       this.set({ notice });
       return false;
@@ -1425,8 +1419,7 @@ export class SyncEngine {
                 ? "no-sheet"
                 : error.code === "invalid_config"
                   ? "variables"
-                  : error.code === "unauthorized" ||
-                      error.code === "not_configured"
+                  : error.needsSettings
                     ? "settings"
                     : undefined,
             },

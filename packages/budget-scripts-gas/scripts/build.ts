@@ -16,12 +16,15 @@
  *    and entries in the web editor's "Run" dropdown.
  * 3. The `appsscript.json` manifest is copied to `dist/` so clasp can push directly from `dist/`.
  * 4. Supports `--watch` for rebuild-on-save and `--clasp` for live-syncing to Google Apps Script.
+ * 5. Bakes the budget site into the bundle: `BUDGET_SITE=prod|test` or `--site=prod|test`
+ *    (scripts/build-site.ts). Unset means prod unless the Script Property `BUDGET_SITE` says test.
  */
 
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as esbuild from "esbuild";
+import { buildSiteDefine, resolveBuildSite } from "./build-site.ts";
 
 /** Directory where clasp-ready build artifacts are emitted */
 const distDir = path.resolve("dist");
@@ -142,6 +145,11 @@ async function run(): Promise<void> {
   const isWatch = process.argv.includes("--watch");
   const isClasp = process.argv.includes("--clasp");
 
+  const site = resolveBuildSite(process.env, process.argv);
+  console.log(
+    `Budget site baked into the build: ${site || "(unset: prod unless the Script Property BUDGET_SITE is test)"}`,
+  );
+
   ensureDistDir();
   copyManifest();
 
@@ -158,6 +166,7 @@ async function run(): Promise<void> {
     target: "es2019",
     // Keep unminified so code is human-readable and inspectable on script.google.com
     minify: false,
+    define: buildSiteDefine(site),
     // Output is written in onEnd so the GAS footer can be regenerated from the current
     // exports of src/index.ts on every (re)build, including in --watch mode.
     write: false,

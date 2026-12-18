@@ -1,3 +1,4 @@
+import type { AuthRole } from "@budget/shared";
 import type { KeyValueStore } from "./kv-store.ts";
 
 /**
@@ -12,11 +13,32 @@ import type { KeyValueStore } from "./kv-store.ts";
  * Exception: crypto.subtle exists only in secure contexts (HTTPS or localhost). Where it is
  * missing (e.g. plain http on a LAN IP) nothing can be encrypted, so the credentials are kept in
  * memory for the page session only and are never written to storage in plaintext.
+ *
+ * The same key also encrypts a pending Google sign-in (PKCE verifier, state, nonce) while the
+ * browser is away at Google; it is deleted once used and ignored after 10 minutes.
  */
 
+/**
+ * The connection: the web app URL plus either the shared API key or a Google sign-in session
+ * (with the signed-in email and role, for display).
+ */
 export interface Credentials {
   gasWebAppUrl: string;
-  apiKey: string;
+  apiKey?: string;
+  session?: string;
+  email?: string;
+  role?: AuthRole;
+}
+
+/** A Google sign-in that went to Google and has not come back yet */
+export interface PendingSignIn {
+  state: string;
+  nonce: string;
+  verifier: string;
+  gasWebAppUrl: string;
+  redirectUri: string;
+  /** Date.now() when it started */
+  createdAt: number;
 }
 
 /** Anything that can supply credentials for one request. */
@@ -31,6 +53,7 @@ interface EncryptedBlob {
 
 const KEY_ID = "credential-key";
 const BLOB_ID = "credential-blob";
+const PENDING_ID = "pending-sign-in";
 
 export const GAS_URL_PATTERN =
   /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
@@ -53,7 +76,18 @@ export function validateCredentials(credentials: Credentials): void {
       "The URL must look like https://script.google.com/macros/s/<deployment-id>/exec",
     );
   }
-  if (!credentials.apiKey.trim()) throw new Error("The API key is required.");
+  if (!credentials.session?.trim() && !credentials.apiKey?.trim())
+    throw new Error("The API key is required (or sign in with Google).");
+}
+
+/** Only the known fields, trimmed; undefined ones are left out */
+function cleanCredentials(credentials: Credentials): Credentials {
+  const clean: Credentials = { gasWebAppUrl: credentials.gasWebAppUrl.trim() };
+  if (credentials.apiKey?.trim()) clean.apiKey = credentials.apiKey.trim();
+  if (credentials.session?.trim()) clean.session = credentials.session.trim();
+  if (credentials.email) clean.email = credentials.email;
+  if (credentials.role) clean.role = credentials.role;
+  return clean;
 }
 
 /** Whether encrypted persistence is possible here (Web Crypto is secure-context only). */
@@ -69,6 +103,7 @@ export class CredentialVault implements CredentialSource {
   /** False in an insecure context: credentials then live in memory for this session only. */
   readonly persistent: boolean;
   private sessionCredentials: Credentials | null = null;
+  private pendingSignIn: PendingSignIn | null = null;
 
   constructor(
     private readonly store: KeyValueStore,
@@ -89,30 +124,44 @@ export class CredentialVault implements CredentialSource {
     return key;
   }
 
-  async save(credentials: Credentials): Promise<void> {
-    validateCredentials(credentials);
-    if (!this.persistent) {
-      this.sessionCredentials = {
-        gasWebAppUrl: credentials.gasWebAppUrl.trim(),
-        apiKey: credentials.apiKey.trim(),
-      };
-      return;
-    }
+  private async encrypt(id: string, value: unknown): Promise<void> {
     const key = await this.getOrCreateKey();
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const plaintext = new TextEncoder().encode(
-      JSON.stringify({
-        gasWebAppUrl: credentials.gasWebAppUrl.trim(),
-        apiKey: credentials.apiKey.trim(),
-      }),
-    );
+    const plaintext = new TextEncoder().encode(JSON.stringify(value));
     const ciphertext = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv },
       key,
       plaintext,
     );
     const blob: EncryptedBlob = { iv, ciphertext };
-    await this.store.set(BLOB_ID, blob);
+    await this.store.set(id, blob);
+  }
+
+  /** Decrypts in memory; null when missing or unreadable */
+  private async decrypt(id: string): Promise<unknown> {
+    const blob = await this.store.get<EncryptedBlob>(id);
+    const key = await this.store.get<CryptoKey>(KEY_ID);
+    if (!blob || !key) return null;
+    try {
+      const plaintext = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: blob.iv },
+        key,
+        blob.ciphertext,
+      );
+      return JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
+    } catch {
+      return null;
+    }
+  }
+
+  async save(credentials: Credentials): Promise<void> {
+    validateCredentials(credentials);
+    const clean = cleanCredentials(credentials);
+    if (!this.persistent) {
+      this.sessionCredentials = clean;
+      return;
+    }
+    await this.encrypt(BLOB_ID, clean);
   }
 
   async hasCredentials(): Promise<boolean> {
@@ -124,34 +173,42 @@ export class CredentialVault implements CredentialSource {
   async load(): Promise<Credentials | null> {
     if (!this.persistent)
       return this.sessionCredentials && { ...this.sessionCredentials };
-    const blob = await this.store.get<EncryptedBlob>(BLOB_ID);
-    const key = await this.store.get<CryptoKey>(KEY_ID);
-    if (!blob || !key) return null;
-    try {
-      const plaintext = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: blob.iv },
-        key,
-        blob.ciphertext,
-      );
-      const parsed = JSON.parse(
-        new TextDecoder().decode(plaintext),
-      ) as Partial<Credentials>;
-      if (
-        typeof parsed.gasWebAppUrl !== "string" ||
-        typeof parsed.apiKey !== "string"
-      ) {
-        return null;
-      }
-      return { gasWebAppUrl: parsed.gasWebAppUrl, apiKey: parsed.apiKey };
-    } catch {
+    const parsed = (await this.decrypt(BLOB_ID)) as Partial<Credentials> | null;
+    if (
+      !parsed ||
+      typeof parsed.gasWebAppUrl !== "string" ||
+      (typeof parsed.apiKey !== "string" && typeof parsed.session !== "string")
+    )
       return null;
+    return cleanCredentials(parsed as Credentials);
+  }
+
+  async savePending(pending: PendingSignIn): Promise<void> {
+    if (!this.persistent) {
+      this.pendingSignIn = { ...pending };
+      return;
     }
+    await this.encrypt(PENDING_ID, pending);
+  }
+
+  async loadPending(): Promise<PendingSignIn | null> {
+    if (!this.persistent)
+      return this.pendingSignIn && { ...this.pendingSignIn };
+    const parsed = (await this.decrypt(PENDING_ID)) as PendingSignIn | null;
+    return parsed && typeof parsed.verifier === "string" ? parsed : null;
+  }
+
+  async clearPending(): Promise<void> {
+    this.pendingSignIn = null;
+    if (this.persistent) await this.store.delete(PENDING_ID);
   }
 
   async forget(): Promise<void> {
     this.sessionCredentials = null;
+    this.pendingSignIn = null;
     if (!this.persistent) return;
     await this.store.delete(BLOB_ID);
+    await this.store.delete(PENDING_ID);
     await this.store.delete(KEY_ID);
   }
 }

@@ -35,6 +35,19 @@ export { TRANSACTIONS_MAX, TRANSACTIONS_START };
 /** API key of the demo backend. Printed at startup; fake by design */
 export const DEMO_API_KEY = "dev-key";
 
+/** Fake OAuth client of the demo (answered by the fake Google in dev/backend.ts, never real) */
+export const DEMO_OAUTH_CLIENT_ID = "demo-client.apps.googleusercontent.com";
+export const DEMO_OAUTH_CLIENT_SECRET = "demo-client-secret";
+/** Accounts the demo sheet is shared with; the owner is the account the script "runs as" */
+export const DEMO_ACCOUNTS = {
+  owner: "owner@example.com",
+  editor: "editor@example.com",
+  viewer: "viewer@example.com",
+} as const;
+/** The web app's address in the demo (APP_URL); the e2e run passes its own port */
+export const DEMO_APP_URL =
+  process.env.DEMO_APP_URL ?? "http://127.0.0.1:5173/";
+
 // #region dates
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -222,10 +235,32 @@ export function seedDemo(env: GasEnv) {
   spreadsheet.activeSheet = undefined;
   env.logs.length = 0;
   env.GmailApp.threads = createDemoThreads();
+  // Only the seeded properties: drops e.g. a BUDGET_SITE set by a test
+  env.PropertiesService.scriptProperties.store.clear();
   env.PropertiesService.getScriptProperties().setProperty(
     "API_KEY",
     DEMO_API_KEY,
   );
+  // Google sign-in next to the API key, against the fake Google of the demo backend
+  const authProperties: Record<string, string> = {
+    AUTH_MODE: "both",
+    OAUTH_CLIENT_ID: DEMO_OAUTH_CLIENT_ID,
+    OAUTH_CLIENT_SECRET: DEMO_OAUTH_CLIENT_SECRET,
+    APP_URL: DEMO_APP_URL,
+    OAUTH_REDIRECT_URIS: [5173, 5174]
+      .flatMap((port) => [
+        `http://127.0.0.1:${port}/`,
+        `http://localhost:${port}/`,
+      ])
+      .join(","),
+  };
+  for (const [key, value] of Object.entries(authProperties))
+    env.PropertiesService.getScriptProperties().setProperty(key, value);
+  env.CacheService.scriptCache.store.clear();
+  env.Session.effectiveUserEmail = DEMO_ACCOUNTS.owner;
+  spreadsheet.owner = DEMO_ACCOUNTS.owner;
+  spreadsheet.editors = [DEMO_ACCOUNTS.owner, DEMO_ACCOUNTS.editor];
+  spreadsheet.viewers = [DEMO_ACCOUNTS.viewer];
 
   addVariablesSheet(env, [
     ["Menu", "A1"],
