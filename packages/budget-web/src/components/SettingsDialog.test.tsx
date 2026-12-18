@@ -217,7 +217,7 @@ describe("SettingsDialog testing mode", () => {
     await user.click(box);
     expect(localStorage.getItem("budget.testingMode")).toBe("1");
     await user.click(box);
-    expect(localStorage.getItem("budget.testingMode")).toBeNull();
+    expect(localStorage.getItem("budget.testingMode")).toBe("0");
   });
 });
 

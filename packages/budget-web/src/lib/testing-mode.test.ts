@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { getTestingMode, setTestingMode } from "./testing-mode.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.resetModules();
   localStorage.clear();
 });
 
@@ -25,5 +28,46 @@ describe("testing mode preference", () => {
     });
     expect(getTestingMode()).toBe(false);
     expect(() => setTestingMode(true)).not.toThrow();
+  });
+});
+
+describe("testing mode on the test site", () => {
+  it("defaults on, and an explicit off sticks", async () => {
+    vi.stubEnv("VITE_SITE", "test");
+    const m = await import("./testing-mode.ts");
+    expect(m.TESTING_MODE_KEY).toBe("budget-test.testingMode");
+    expect(m.getTestingMode()).toBe(true);
+    m.setTestingMode(false);
+    expect(localStorage.getItem("budget-test.testingMode")).toBe("0");
+    expect(m.getTestingMode()).toBe(false);
+    m.setTestingMode(true);
+    expect(m.getTestingMode()).toBe(true);
+  });
+
+  it("ignores the prod site's setting", async () => {
+    localStorage.setItem("budget.testingMode", "0");
+    vi.stubEnv("VITE_SITE", "test");
+    const m = await import("./testing-mode.ts");
+    expect(m.getTestingMode()).toBe(true);
+  });
+
+  it("stays on when storage is unavailable", async () => {
+    vi.stubEnv("VITE_SITE", "test");
+    const m = await import("./testing-mode.ts");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(m.getTestingMode()).toBe(true);
+  });
+});
+
+describe("testing mode on prod", () => {
+  it("still defaults off and an explicit off reads as off", async () => {
+    const m = await import("./testing-mode.ts");
+    expect(m.TESTING_MODE_KEY).toBe("budget.testingMode");
+    expect(m.getTestingMode()).toBe(false);
+    m.setTestingMode(true);
+    m.setTestingMode(false);
+    expect(m.getTestingMode()).toBe(false);
   });
 });

@@ -111,6 +111,32 @@ describe("SyncEngine reads", () => {
     expect(engine.getSnapshot().notice).toMatchObject({ hint: "settings" });
   });
 
+  it("points to Settings when the sheet belongs to the other site", async () => {
+    const { engine } = newEngine(() => {
+      throw new ApiError("wrong_site", "This is the test site");
+    });
+    await engine.init();
+    expect(engine.getSnapshot().notice).toMatchObject({
+      hint: "settings",
+      message: "This is the test site",
+    });
+  });
+
+  it("keeps a change queued when the sheet belongs to the other site", async () => {
+    let wrongSite = false;
+    const { engine } = newEngine((req) => {
+      if (req.action === "getState") return makeState(twoRows());
+      if (wrongSite) throw new ApiError("wrong_site", "other site");
+      return { ...twoRows()[0], envelope: "Gas", fingerprint: "n1" };
+    });
+    await engine.init();
+    wrongSite = true;
+    engine.enqueueUpdate(SHEET, twoRows()[0], { envelope: "Gas" });
+    await engine.flush();
+    expect(engine.getSnapshot().queue).toHaveLength(1);
+    expect(engine.getSnapshot().notice).toMatchObject({ hint: "settings" });
+  });
+
   it("clears the Settings notice once a refresh succeeds (credentials were saved)", async () => {
     let configured = false;
     const { engine } = newEngine(() => {

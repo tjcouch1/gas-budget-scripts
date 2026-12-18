@@ -50,8 +50,7 @@ Point the deployed web app (and the PWA's Settings dialog) at your **test** budg
 
 ### D. GitHub Repository Setup (for hosting the PWA)
 
-1. **Pages is not enabled yet on `tjcouch1/gas-budget-scripts`.** Go to **Settings → Pages → Build and deployment → Source: "GitHub Actions"** (not "Deploy from a branch"; there is no `gh-pages` branch). `.github/workflows/deploy-web.yml` (Step 4) then publishes `packages/budget-web/dist` from **`deploy-budget-sheet`**, the production branch the real sheet uses (and on manual `workflow_dispatch`). Deploying the web app therefore means **merging `main` into `deploy-budget-sheet`**; pushes to `main` never publish.
-   2a. **Allow the production branch to deploy.** The `github-pages` environment's default policy only allows the repository's default branch (`main`), so a push to `deploy-budget-sheet` is rejected until you go to **Settings → Environments → github-pages → Deployment branches and tags** and add `deploy-budget-sheet` (or choose "All branches"). Without this the deploy job fails with a branch-protection error.
+1. **Superseded:** the site is now published from the `gh-pages` branch (prod at the root, a test site under `/test/`) by `.github/workflows/deploy.yml`, which also pushes and redeploys each sheet's Apps Script project. `deploy-web.yml` and the "GitHub Actions" Pages source are retired. Setup steps: README "Release process".
 2. The published site is public. That is acceptable because the bundle contains no secrets. Default URL `https://tjcouch1.github.io/gas-budget-scripts/`, no custom domain.
 3. Open-source license page: the web package generates `licenses.html` at install/build time (Step 3 item 8). Nothing to configure manually.
 4. After the first successful deploy, open the Pages URL on a phone and use "Add to Home Screen" (installed PWAs keep IndexedDB storage longer on iOS), then enter the web app URL and API key in Settings.
@@ -467,7 +466,7 @@ Each step ends with all quality gates green (`AGENTS.md` §5.4) and a separate c
 
 ### Step 4: GitHub Pages Deploy & CI
 
-**Status: implemented.** `.github/workflows/deploy-web.yml` (push to `deploy-budget-sheet` with the path filter, plus `workflow_dispatch`; `PAGES_BASE=/<repo-name>/`), `.github/actions/get-volta-node-version/`. `ci.yml` is unchanged: the root scripts already cover `@budget/web` (`format:check`, `lint`, `typecheck`, `test:coverage`, `build`). The owner still has to enable Pages with source "GitHub Actions" (§0.D).
+**Status: implemented, then superseded** by `.github/workflows/deploy.yml` (gh-pages branch, prod + `/test/` sites, CI GAS deploy; README "Release process"). Original: `.github/workflows/deploy-web.yml` (push to `deploy-budget-sheet` with the path filter, plus `workflow_dispatch`; `PAGES_BASE=/<repo-name>/`), `.github/actions/get-volta-node-version/`. `ci.yml` is unchanged: the root scripts already cover `@budget/web` (`format:check`, `lint`, `typecheck`, `test:coverage`, `build`). The owner still has to enable Pages with source "GitHub Actions" (§0.D).
 
 1. `.github/workflows/deploy-web.yml`: `on: push` to `main` with `paths: ["packages/budget-web/**", "packages/budget-shared/**", "pnpm-lock.yaml", ".github/workflows/deploy-web.yml"]` plus `workflow_dispatch`. Deploys from **`deploy-budget-sheet`** (the production branch; deploy = merge `main` into it; the `github-pages` environment must allow that branch, §0.D); there is no `gh-pages` branch. Modeled on the owner's `game-boy-camera-picture-extractor/.github/workflows/deploy.yml` (which deploys from a `production` branch), using the Pages-from-Actions source.
    - `permissions: { contents: read, pages: write, id-token: write }`, `concurrency: { group: pages, cancel-in-progress: false }`.

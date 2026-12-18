@@ -11,6 +11,7 @@ import {
 import { Budgeting } from "../util/budgeting.util";
 import { ApiError, getErrorMessage } from "./api-error";
 import { isAuthorized } from "./auth";
+import { assertRequestSite, getSheetSite } from "./site";
 import {
   handleAddTransaction,
   handleDeleteTransaction,
@@ -81,6 +82,9 @@ export function handleApiRequest(body: unknown): ApiResponse<unknown> {
         `Unsupported apiVersion; expected ${API_VERSION}`,
       );
 
+    // The test site only talks to the test sheet and prod only to the real one
+    assertRequestSite(req.site);
+
     let result: HandlerResult<unknown>;
     switch (req.action) {
       case "getState":
@@ -138,6 +142,7 @@ export function doGet(_e?: GoogleAppsScript.Events.DoGet) {
   const data: ServiceInfoDto = {
     service: "budget-api",
     apiVersion: API_VERSION,
+    site: getSheetSite(),
   };
   return toJsonOutput({ ok: true, data });
 }

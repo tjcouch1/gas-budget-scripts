@@ -1,5 +1,5 @@
-// One-off helper that writes the PWA PNG icons (public/icon-192.png, icon-512.png)
-// without extra dependencies. The committed PNGs are the output; rerun only to change the design.
+// One-off helper that writes the PWA PNG icons (public/icon-192.png, icon-512.png, and the test
+// site's amber icon-test-192.png, icon-test-512.png with a "test" band) without extra dependencies. The committed PNGs are the output; rerun only to change the design.
 import { deflateSync } from "node:zlib";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -39,8 +39,9 @@ function inRoundRect(
   return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 }
 
-function render(size: number): Buffer {
-  const teal = [15, 118, 110];
+function render(size: number, test = false): Buffer {
+  const teal = test ? [180, 83, 9] : [15, 118, 110];
+  const band = [28, 25, 23];
   const light = [240, 253, 250];
   const s = size / 512;
   const raw = Buffer.alloc((size * 4 + 1) * size);
@@ -55,6 +56,8 @@ function render(size: number): Buffer {
         if (py >= 188 && py <= 212) color = teal;
         if (inRoundRect(px, py, 132, 290, 242, 322, 8)) color = teal;
       }
+      // Test site: a dark band across the lower card, inside the maskable safe zone
+      if (test && py >= 384 && py <= 420 && px >= 96 && px <= 416) color = band;
       const o = y * (size * 4 + 1) + 1 + x * 4;
       raw[o] = color[0];
       raw[o + 1] = color[1];
@@ -82,4 +85,8 @@ const publicDir = path.join(
 );
 for (const size of [192, 512]) {
   writeFileSync(path.join(publicDir, `icon-${size}.png`), render(size));
+  writeFileSync(
+    path.join(publicDir, `icon-test-${size}.png`),
+    render(size, true),
+  );
 }

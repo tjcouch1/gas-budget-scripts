@@ -6,6 +6,7 @@ import {
   type TransactionRowDto,
 } from "@budget/shared";
 import type { CredentialSource } from "../crypto/credential-vault.ts";
+import { SITE } from "../lib/site.ts";
 
 export type ApiErrorKind =
   ApiErrorCode | "network" | "timeout" | "bad_response" | "not_configured";
@@ -23,6 +24,14 @@ export class ApiError extends Error {
   ) {
     super(message);
     this.name = "ApiError";
+  }
+  /** Fixed by changing the connection in Settings (the queue keeps waiting meanwhile). */
+  get needsSettings(): boolean {
+    return (
+      this.code === "unauthorized" ||
+      this.code === "not_configured" ||
+      this.code === "wrong_site"
+    );
   }
   /** Worth retrying later without user action. */
   get isTransient(): boolean {
@@ -77,6 +86,8 @@ export function createApiClient(options: ApiClientOptions): CallApi {
           ...request,
           apiVersion: API_VERSION,
           apiKey: credentials.apiKey,
+          // The server refuses the other site's sheet. Prod sends nothing, as older clients did.
+          ...(SITE === "test" ? { site: SITE } : {}),
         }),
         redirect: "follow",
         signal: controller.signal,

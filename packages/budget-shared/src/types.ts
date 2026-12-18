@@ -49,9 +49,18 @@ export interface SplitItemInput {
   note?: string;
 }
 
+/**
+ * Which web site (and sheet) a request belongs to: the real budget ("prod") or the test budget
+ * ("test"). The sheet's Script Property `BUDGET_SITE` says which it is (unset: prod), and the API
+ * refuses requests from the other site with `wrong_site`.
+ */
+export type BudgetSite = "prod" | "test";
+
 interface BaseRequest {
   apiVersion: typeof API_VERSION;
   apiKey: string;
+  /** The web site sending the request. Omitted: prod (older clients never send it). */
+  site?: BudgetSite;
 }
 
 export interface GetStateRequest extends BaseRequest {
@@ -217,6 +226,8 @@ export type ApiErrorCode =
   | "conflict"
   | "busy"
   | "invalid_config"
+  /** The request's site (prod/test web app) does not match the sheet's `BUDGET_SITE` */
+  | "wrong_site"
   | "server_error";
 
 export interface ApiSuccess<T> {
@@ -298,6 +309,8 @@ export interface EnvelopeRowDto {
 export interface ServiceInfoDto {
   service: "budget-api";
   apiVersion: typeof API_VERSION;
+  /** The sheet's `BUDGET_SITE` Script Property (unset: prod). */
+  site: BudgetSite;
 }
 
 export interface PayPeriodStateDto {

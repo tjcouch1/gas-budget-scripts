@@ -7,6 +7,11 @@ import {
 } from "./crypto/credential-vault.ts";
 import { IdbKeyValueStore, type KeyValueStore } from "./crypto/kv-store.ts";
 import { SyncEngine } from "./sync/engine.ts";
+import { storageName } from "./lib/site.ts";
+
+/** IndexedDB database names (namespaced per site, see lib/site.ts). */
+export const VAULT_DB_NAME = storageName("budget-vault");
+export const CACHE_DB_NAME = storageName("budget-cache");
 
 export interface Services {
   engine: SyncEngine;
@@ -24,10 +29,8 @@ export function createServices(options?: {
   cacheStore?: KeyValueStore;
   fetchImpl?: typeof fetch;
 }): Services {
-  const vaultStore =
-    options?.vaultStore ?? new IdbKeyValueStore("budget-vault");
-  const cacheStore =
-    options?.cacheStore ?? new IdbKeyValueStore("budget-cache");
+  const vaultStore = options?.vaultStore ?? new IdbKeyValueStore(VAULT_DB_NAME);
+  const cacheStore = options?.cacheStore ?? new IdbKeyValueStore(CACHE_DB_NAME);
   const vault = new CredentialVault(vaultStore);
   const callApi = createApiClient({
     credentials: vault,

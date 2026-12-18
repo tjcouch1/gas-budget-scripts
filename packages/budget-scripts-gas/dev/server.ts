@@ -102,6 +102,11 @@ async function handle(
         backend.setVariable(String(key), String(value));
         return json({ ok: true });
       }
+      case "POST property": {
+        const { key, value } = await body();
+        backend.setScriptProperty(String(key), String(value));
+        return json({ ok: true });
+      }
       case "GET threads":
         return json(backend.dumpThreads());
       case "POST lock":

@@ -222,6 +222,8 @@ export function seedDemo(env: GasEnv) {
   spreadsheet.activeSheet = undefined;
   env.logs.length = 0;
   env.GmailApp.threads = createDemoThreads();
+  // Only the seeded properties: drops e.g. a BUDGET_SITE set by a test
+  env.PropertiesService.scriptProperties.store.clear();
   env.PropertiesService.getScriptProperties().setProperty(
     "API_KEY",
     DEMO_API_KEY,

@@ -15,7 +15,7 @@ web-plan.md                   # Plan for the PWA frontend + GAS JSON API
 
 packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project (TypeScript)
   src/index.ts                #   GAS entry point: triggers, menu actions, custom sheet formulas, doGet/doPost (all exported)
-  src/api/                    #   Web App JSON API: router (doGet/doPost), auth (API_KEY), handlers, serialize (DTOs)
+  src/api/                    #   Web App JSON API: router (doGet/doPost), auth (API_KEY), site (BUDGET_SITE guard: wrong_site), handlers, serialize (DTOs)
   src/util/budgeting.util.ts  #   Receipt import (recordReceiptsCore), transaction sheet creation, splitTransaction (N children)
   src/util/receipt-rules.util.ts, global-variables-setup.util.ts  # load/validate ReceiptRules; setupAddOptionalGlobalVariables
   src/api/receipt-rules-handlers.ts  #   fetchReceiptEmails (read-only), getReceiptRules, saveReceiptRules
@@ -54,13 +54,16 @@ packages/budget-web/          # @budget/web: React 19 + Vite + Tailwind v4 PWA (
   e2e/, playwright.config.ts  #   Playwright (Chromium) end-to-end tests against the demo backend + Vite dev server
   scripts/generate-licenses.ts, license-checker.config.json, additional-licenses/   # postinstall/build: public/licenses.html (gitignored)
   scripts/generate-icons.ts   #   one-off helper that wrote public/icon-*.png
-.github/workflows/deploy-web.yml   # Pages deploy from deploy-budget-sheet (merge main into it; Pages source "GitHub Actions"; github-pages environment must allow that branch; no gh-pages branch)
-.github/actions/get-volta-node-version/   # reads volta.node for the deploy workflow
+  src/lib/site.ts             #   SITE (prod|test, from VITE_SITE) and storageName(): every localStorage key / IndexedDB name goes through it (test site: "budget-test" prefix; prod names unchanged)
+  src/lib/site-build.ts       #   per-site build settings for vite.config.ts: base path, manifest (separate PWA), Workbox cacheId, prod's /test/ navigation denylist, index.html labels
+  scripts/publish-pages.sh    #   deploy-only: publishes one site's build to gh-pages, touching only its own subtree (tested by scripts/publish-pages.test.ts)
+.github/workflows/deploy.yml   # Deploy on push: deploy-budget-sheet -> environment "production" (real sheet's GAS + Pages root); deploy-budget-sheet-test -> "test" (test sheet's GAS + /test/). Order: checks, clasp push + deploy -i, web build, publish to gh-pages
+gh-pages (branch)             # Pages source "Deploy from a branch": prod at the root, test site under test/, .nojekyll. Written only by deploy.yml
 ```
 
 Paths such as `src/`, `test/`, `scripts/` in the rules below are relative to `packages/budget-scripts-gas/` unless stated otherwise.
 
-**Status:** the GAS API (`web-plan.md` Step 2) and `packages/budget-web` (`@budget/web`, Steps 3-4) are implemented. Run the web app with `pnpm --filter @budget/web run dev`; `vite preview` serves the production build under `/gas-budget-scripts/`. Package-scoped commands: `pnpm --filter @budget/scripts-gas run <script>`. Root `push`/`start`/`login`/`open`/`pull`/`connect` delegate to the GAS package. Update this section as packages land.
+**Status:** the GAS API (`web-plan.md` Step 2) and `packages/budget-web` (`@budget/web`, Steps 3-4) are implemented. Run the web app with `pnpm --filter @budget/web run dev`; `vite preview` serves the production build under `/gas-budget-scripts/` (`VITE_SITE=test` builds the test site for `/gas-budget-scripts/test/`). CI deploys from the deploy branches (`.github/workflows/deploy.yml`, README "Release process"). Package-scoped commands: `pnpm --filter @budget/scripts-gas run <script>`. Root `push`/`start`/`login`/`open`/`pull`/`connect` delegate to the GAS package. Update this section as packages land.
 
 ---
 
@@ -86,10 +89,13 @@ The scripts below change the user's **live** Google Apps Script project and spre
 
 - `pnpm run push`, `pnpm start` (runs `clasp push --watch`), `pnpm run login`, `pnpm run connect`, `pnpm exec clasp ...` (`push`, `deploy`, `undeploy`, `run`, ...).
 - Anything that calls a deployed `/exec` URL.
+- **Deploys (CI):** never push, merge into, or force-push `deploy-budget-sheet`, `deploy-budget-sheet-test`, or `gh-pages`; never trigger, re-run, or cancel the deploy workflow (`gh workflow run`, `gh run rerun`, `gh run cancel`, the Actions UI or API); never read, set, or delete repository or environment secrets/variables (`gh secret`, `gh variable`, the API). A push to a deploy branch immediately pushes and redeploys that sheet's Apps Script project and publishes its site. Never run `scripts/publish-pages.sh` against the real remote (its tests use throwaway local repos).
 
 Never edit `dist/` by hand (it is generated and gitignored). Do not commit unless asked.
 
-Branches: `main` is development and is used with a **test** budget sheet. `deploy-budget-sheet` is production and is used with the real sheet. Do not merge to or push `deploy-budget-sheet` unless asked.
+Branches: `main` is development and is used with a **test** budget sheet. `deploy-budget-sheet` is production (real sheet, site root) and `deploy-budget-sheet-test` deploys the test sheet and the `/test/` site; pushing either deploys automatically (see the rule above). `gh-pages` holds the published sites. Only the owner pushes these branches.
+
+Test site isolation (keep it when changing the web app): new localStorage keys / IndexedDB names must go through `storageName()` in `packages/budget-web/src/lib/site.ts` (`src/lib/site.test.ts` fails otherwise); prod names never change. The API refuses requests whose `site` does not match the sheet's `BUDGET_SITE` Script Property (`src/api/site.ts`, error `wrong_site`).
 
 ---
 
@@ -136,5 +142,5 @@ Branches: `main` is development and is used with a **test** budget sheet. `deplo
 2. Mocks implement only what `src/` calls today. They do not evaluate formulas or adjust relative references on `copyTo`. When new code uses another GAS API (e.g. `PropertiesService`, `LockService`, `ContentService`, `Utilities`, `GmailLabel.addToThreads`, `GmailApp.moveThreadsToArchive`, `Range.getFormulasR1C1`), extend the mocks minimally and add tests.
 3. Every behavior change or new feature needs tests. Backend API handlers are tested by calling the exported `doPost`/`doGet` with mock event objects.
 4. **Fixtures:** sample receipt emails and their expected parse results live only in `test/fixtures/receipts.ts`; sample sheet data lives in `test/fixtures/sheets.ts`. Unit tests, the demo backend, and e2e import them. Do not inline email text in tests (single-use error cases excepted) and do not copy fixture data elsewhere. Keep them pure data (no mocks/globals) so e2e can import them.
-5. **Demo backend and e2e:** `pnpm run demo` starts the demo backend (`packages/budget-scripts-gas/dev`: the real `doPost`/`doGet` on the mocks, `MockSpreadsheet.evaluateFormulas = true`) and Vite. It is test/dev tooling only: never point it at real data, and the mocks must not leak into `src/`. The dev-only `http://localhost` URL allowance in `validateGasUrl` is gated by `import.meta.env.DEV`; the production bundle must contain no dev URL or key (check `dist`). The server's `/__debug/*` endpoints (`GET health|sheets|sheet?name=|threads`, `POST reset|mutate|receipts|variable|lock`, `GET variables`) exist for tests only and do not exist on real GAS. E2E tests (`pnpm run test:e2e`, `packages/budget-web/e2e/`) run with one worker against one shared in-memory backend and call `/__debug/reset` before every test. Add an e2e test for a new user-visible flow, and keep `pnpm test` unit-only.
+5. **Demo backend and e2e:** `pnpm run demo` starts the demo backend (`packages/budget-scripts-gas/dev`: the real `doPost`/`doGet` on the mocks, `MockSpreadsheet.evaluateFormulas = true`) and Vite. It is test/dev tooling only: never point it at real data, and the mocks must not leak into `src/`. The dev-only `http://localhost` URL allowance in `validateGasUrl` is gated by `import.meta.env.DEV`; the production bundle must contain no dev URL or key (check `dist`). The server's `/__debug/*` endpoints (`GET health|sheets|sheet?name=|threads`, `POST reset|mutate|receipts|variable|property|lock`, `GET variables`) exist for tests only and do not exist on real GAS. E2E tests (`pnpm run test:e2e`, `packages/budget-web/e2e/`) run with one worker against one shared in-memory backend and call `/__debug/reset` before every test. Add an e2e test for a new user-visible flow, and keep `pnpm test` unit-only.
 6. **Before completing any task, run and pass all of:** `pnpm run format:check`, `pnpm run lint`, `pnpm run typecheck`, `pnpm test`, `pnpm run build`, and `pnpm run test:e2e` (CI runs e2e as a separate job). This is the same set as Husky pre-commit plus CI. The root scripts cover every package.

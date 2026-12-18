@@ -241,6 +241,11 @@ export class DemoBackend {
     range.offset(row, 0, 1, 2).setValues([[key, value]]);
   }
 
+  /** Sets a Script Property (e.g. `BUDGET_SITE`); `reset` restores the seeded properties */
+  setScriptProperty(key: string, value: string) {
+    this.env.PropertiesService.getScriptProperties().setProperty(key, value);
+  }
+
   /** Summary of the Gmail threads, for asserting labels and archiving */
   dumpThreads() {
     return this.env.GmailApp.threads.map((thread) => ({

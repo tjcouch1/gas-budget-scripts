@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { getSplitGroupKey } from "@budget/shared";
 import { FILTERS, SORTS, type FilterId, type SortId } from "./rows.ts";
+import { storageName } from "./site.ts";
 
 /** Per-device preference (not a secret): whether Envelope choosers start expanded. */
-export const ENVELOPE_EXPANDED_KEY = "budget.envelopeExpanded";
+export const ENVELOPE_EXPANDED_KEY = storageName("budget.envelopeExpanded");
 
 export function getEnvelopeExpanded(): boolean {
   try {
@@ -21,8 +22,8 @@ export function setEnvelopeExpanded(expanded: boolean): void {
   }
 }
 
-export const DETAILS_OPEN_KEY = "budget.detailsOpen";
-export const PAID_WITH_EXPANDED_KEY = "budget.paidWithExpanded";
+export const DETAILS_OPEN_KEY = storageName("budget.detailsOpen");
+export const PAID_WITH_EXPANDED_KEY = storageName("budget.paidWithExpanded");
 
 function readFlag(key: string): boolean {
   try {
@@ -47,7 +48,7 @@ export const setPaidWithExpanded = (expanded: boolean) =>
   writeFlag(PAID_WITH_EXPANDED_KEY, expanded);
 
 /** Per-device recently chosen envelopes, most recent first (kept short). */
-export const RECENT_ENVELOPES_KEY = "budget.recentEnvelopes";
+export const RECENT_ENVELOPES_KEY = storageName("budget.recentEnvelopes");
 const RECENT_ENVELOPES_MAX = 30;
 
 export function getRecentEnvelopes(): string[] {
@@ -68,7 +69,9 @@ export function getRecentEnvelopes(): string[] {
  * the most recently used name first, capped so storage stays bounded. Kept apart from the global
  * list above, which stays as it was.
  */
-export const RECENT_ENVELOPES_BY_NAME_KEY = "budget.recentEnvelopesByName";
+export const RECENT_ENVELOPES_BY_NAME_KEY = storageName(
+  "budget.recentEnvelopesByName",
+);
 const RECENT_NAMES_MAX = 200;
 const RECENT_PER_NAME_MAX = 10;
 
@@ -144,7 +147,9 @@ export function recordRecentEnvelope(envelope: string, name = ""): void {
 }
 
 /** Per-device display preference: rows missing an envelope show the chip selector instead of the dropdown. */
-export const INLINE_ENVELOPE_CHIPS_KEY = "budget.inlineEnvelopeChips";
+export const INLINE_ENVELOPE_CHIPS_KEY = storageName(
+  "budget.inlineEnvelopeChips",
+);
 const inlineChipListeners = new Set<() => void>();
 
 /** Defaults to on; only an explicit stored "0" turns it off. */
@@ -180,7 +185,7 @@ export function useInlineEnvelopeChips(): [boolean, (on: boolean) => void] {
 // stored fields are tolerated and unknown ones are kept when saving.
 // ---------------------------------------------------------------------------
 
-export const EXPENSES_FILTER_KEY = "budget.expensesFilter";
+export const EXPENSES_FILTER_KEY = storageName("budget.expensesFilter");
 const EXPENSES_FILTER_VERSION = 1;
 
 export interface ExpensesFilterSettings {
@@ -249,7 +254,9 @@ export function setExpensesFilterSettings(
 /** "cumulative": Remain Cumul (default); "remaining": this sheet's Remain; "both": both lines. */
 export type EnvelopeChipValues = "cumulative" | "remaining" | "both";
 
-export const ENVELOPE_CHIP_VALUES_KEY = "budget.envelopeChipValues";
+export const ENVELOPE_CHIP_VALUES_KEY = storageName(
+  "budget.envelopeChipValues",
+);
 const ENVELOPE_CHIP_VALUES: readonly EnvelopeChipValues[] = [
   "cumulative",
   "remaining",

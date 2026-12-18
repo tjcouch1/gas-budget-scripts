@@ -119,6 +119,15 @@ describe("demo backend", () => {
     expect(call({ action: "syncReceipts" }).data.receiptInfosAdded).toBe(4);
   });
 
+  it("setScriptProperty switches the sheet's site, and reset clears it", async () => {
+    const { call, backend } = await create();
+    backend.setScriptProperty("BUDGET_SITE", "test");
+    expect(call({ action: "getState" }).error.code).toBe("wrong_site");
+    expect(call({ action: "getState", site: "test" }).ok).toBe(true);
+    backend.reset();
+    expect(call({ action: "getState" }).ok).toBe(true);
+  });
+
   it("debug helpers mutate and dump rows", async () => {
     const { call, backend } = await create();
     const sheetName = call({ action: "getState" }).data.sheetName;

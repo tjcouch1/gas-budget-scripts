@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createApiClient } from "./client.ts";
 
 const credentials = {
@@ -15,6 +15,50 @@ const jsonResponse = (body: unknown) =>
   } as Response);
 
 const asFetch = (fn: unknown) => fn as typeof fetch;
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+describe("site", () => {
+  it("the test site tells the server it is the test site", async () => {
+    vi.stubEnv("VITE_SITE", "test");
+    vi.resetModules();
+    const { createApiClient: create } = await import("./client.ts");
+    const fetchImpl = vi.fn(() => jsonResponse({ ok: true, data: {} }));
+    await create({ credentials, fetchImpl: asFetch(fetchImpl) })({
+      action: "getState",
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      action: "getState",
+      site: "test",
+      apiKey: "KEY123",
+    });
+  });
+
+  it("treats a wrong-site reply as a permanent error", async () => {
+    const call = createApiClient({
+      credentials,
+      fetchImpl: asFetch(() =>
+        jsonResponse({
+          ok: false,
+          error: { code: "wrong_site", message: "other site" },
+        }),
+      ),
+    });
+    const error = (await call({ action: "getState" }).catch(
+      (e: unknown) => e,
+    )) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.code).toBe("wrong_site");
+    expect(error.isTransient).toBe(false);
+  });
+});
 
 describe("createApiClient", () => {
   it("sends a text/plain POST with the key in the body and follows redirects", async () => {
