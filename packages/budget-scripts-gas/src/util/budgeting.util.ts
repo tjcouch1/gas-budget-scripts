@@ -349,6 +349,19 @@ function getNextOpenTransactionRange(
   sheet: GoogleAppsScript.Spreadsheet.Sheet,
   transactionsCount: number,
 ) {
+  return getNextOpenTransactionSlot(sheet, transactionsCount).range;
+}
+
+/**
+ * `getNextOpenTransactionRange` plus the 0-based index (from TransactionsStart) of its first row
+ *
+ * @param sheet
+ * @param transactionsCount number of transactions to get in the range (number of rows)
+ */
+function getNextOpenTransactionSlot(
+  sheet: GoogleAppsScript.Spreadsheet.Sheet,
+  transactionsCount: number,
+) {
   const transactionsRange = getTransactionsRange(sheet);
   const transactionsMax = Variables.getSheetVariables(sheet).TransactionsMax;
   const transactionsValues = transactionsRange.getValues();
@@ -378,12 +391,15 @@ function getNextOpenTransactionRange(
       }. TransactionsMax: ${transactionsMax}. Last transaction row: ${transactionsRange.getLastRow()}`,
     );
 
-  return transactionsRange.offset(
-    firstEmptyTransactionIndex,
-    0,
-    transactionsCount,
-    3,
-  );
+  return {
+    range: transactionsRange.offset(
+      firstEmptyTransactionIndex,
+      0,
+      transactionsCount,
+      3,
+    ),
+    firstIndex: firstEmptyTransactionIndex,
+  };
 }
 
 /**
@@ -393,14 +409,20 @@ function getNextOpenTransactionRange(
  *
  * @param sheet
  * @param receiptInfos
+ * @param onRecorded called with the 0-based index (from TransactionsStart) of the first row written
  * @returns number of receipts added to the sheet
  */
 function recordReceiptsOnSheet(
   sheet: GoogleAppsScript.Spreadsheet.Sheet,
   receiptInfos: ReceiptInfoBase[],
+  onRecorded?: (firstRowIndex: number) => void,
 ) {
   // Get a range of enough empty transaction rows to put the receipts in
-  const range = getNextOpenTransactionRange(sheet, receiptInfos.length);
+  const { range, firstIndex } = getNextOpenTransactionSlot(
+    sheet,
+    receiptInfos.length,
+  );
+  onRecorded?.(firstIndex);
 
   // Record the receipt info in the range
   range.setValues(
@@ -497,10 +519,18 @@ export type RecordReceiptsResult = {
  *
  * @param threadList threads and receipt info for emails to record
  * @param shouldMarkProcessed set to true to mark the threads as processed by these scripts. Defaults to false
+ * @param onRowsRecorded called once per sheet that got rows, with the 0-based index (from
+ *   TransactionsStart) of the first row written and the number of rows (contiguous). A callback
+ *   rather than a result field, so the result stays exactly as before
  */
 export function recordReceiptsCore(
   threadList: ThreadList,
   shouldMarkProcessed: boolean = false,
+  onRowsRecorded?: (
+    sheetName: string,
+    firstRowIndex: number,
+    count: number,
+  ) => void,
 ): RecordReceiptsResult {
   const allReceiptInfos = threadList.getAllReceiptInfos();
   /** Map from transaction sheet name to number of receipts added on that sheet */
@@ -539,6 +569,12 @@ export function recordReceiptsCore(
         receiptInfosAdded[transactionSheetInfo.name] = recordReceiptsOnSheet(
           transactionSheetInfo.sheet,
           transactionSheetInfo.receiptInfosToAdd,
+          (firstRowIndex) =>
+            onRowsRecorded?.(
+              transactionSheetInfo.name,
+              firstRowIndex,
+              transactionSheetInfo.receiptInfosToAdd.length,
+            ),
         );
     });
   }

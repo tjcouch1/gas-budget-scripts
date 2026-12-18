@@ -1,21 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EnvelopeRowDto, PayPeriodStateDto } from "@budget/shared";
-import { formatMoney, formatShortDate } from "../lib/format.ts";
+import { formatCost, formatShortDate } from "../lib/format.ts";
 import {
   FILTERS,
   groupRows,
   matchesFilter,
   matchesSearch,
+  MISSING_FIELD_LABEL,
+  missingFields,
   orderEnvelopeOptions,
+  SORTS,
+  sortGroups,
   type FilterId,
+  type SortId,
   type ViewRow,
 } from "../lib/rows.ts";
 import type { SyncEngine } from "../sync/engine.ts";
 import {
+  getExpensesFilterSettings,
   getRecentEnvelopes,
   recordRecentEnvelope,
+  setExpensesFilterSettings,
   useInlineEnvelopeChips,
 } from "../lib/preferences.ts";
+import { useLiveEnvelopes } from "../sync/envelopes.ts";
 import { buildViewRows } from "../sync/optimistic.ts";
 import type { EngineSnapshot } from "../sync/types.ts";
 import { EnvelopeChipChooser } from "./EnvelopeChipChooser.tsx";
@@ -23,7 +31,7 @@ import { NewExpenseSheet } from "./NewExpenseSheet.tsx";
 import { TransactionSheet } from "./TransactionSheet.tsx";
 import { Button, inputClass } from "./ui.tsx";
 
-type SaveStatus = "conflict" | "offline" | "saving" | "saved";
+export type SaveStatus = "conflict" | "offline" | "saving" | "saved";
 
 const STATUS_LABEL: Record<SaveStatus, string> = {
   conflict: "Conflict",
@@ -40,7 +48,7 @@ const STATUS_COLOR: Record<SaveStatus, string> = {
 };
 
 /** Where a row's changes stand: not yet at the sheet, in conflict, or just confirmed. */
-function rowStatus(
+export function rowStatus(
   row: ViewRow,
   s: Pick<EngineSnapshot, "conflicts" | "offline" | "recentlySaved">,
 ): SaveStatus | null {
@@ -54,7 +62,7 @@ function rowStatus(
   return null;
 }
 
-function RowButton({
+export function RowButton({
   row,
   dim,
   status,
@@ -70,7 +78,7 @@ function RowButton({
   dim: boolean;
   status: SaveStatus | null;
   highlighted: boolean;
-  /** Envelopes an uncategorized row can be put in from the list; null hides the dropdown. */
+  /** Envelopes a row missing its envelope can be put in from the list; null hides the dropdown. */
   envelopeChoices: string[] | null;
   /** Balances shown on the inline chips. */
   envelopes: EnvelopeRowDto[] | null;
@@ -78,17 +86,16 @@ function RowButton({
   useChips: boolean;
   onCategorize: (row: ViewRow, envelope: string) => void;
   onOpen: (row: ViewRow) => void;
-  /** Present in the Uncategorized and Errors/Notes filters: jump to the row in All. */
+  /** Present in the Incomplete and Errors/Notes filters: jump to the row in All. */
   onShowInAll: ((row: ViewRow) => void) | null;
 }) {
-  const uncategorized = row.envelope.trim() === "";
+  const missing = missingFields(row);
+  const noEnvelope = missing.includes("envelope");
   // Remembered from when the row is created: the chips stay (showing the choice) after the row is
   // categorized. The setting itself applies live.
-  const [startedUncategorized] = useState(uncategorized);
+  const [startedNoEnvelope] = useState(noEnvelope);
   const chipsShown =
-    useChips &&
-    (uncategorized || startedUncategorized) &&
-    envelopeChoices !== null;
+    useChips && (noEnvelope || startedNoEnvelope) && envelopeChoices !== null;
   const tone = row.isError
     ? "border-l-4 border-l-red-500"
     : row.isNote
@@ -96,7 +103,9 @@ function RowButton({
       : row.note
         ? // A Name-cell note without a special background: a bar in the text color
           "border-l-4 border-l-slate-700 dark:border-l-slate-200"
-        : "";
+        : missing.length > 0 && missing.length < 5
+          ? "border-l-4 border-l-orange-400"
+          : "";
   const nameBlock = (
     <span className="flex min-w-0 flex-1 flex-col text-left">
       <span className="truncate font-medium">{row.name || "(no name)"}</span>
@@ -105,6 +114,14 @@ function RowButton({
         {row.paidWith ? ` · ${row.paidWith}` : ""}
         {row.taxDeductible.trim() ? " · Tax deductible" : ""}
       </span>
+      {missing.length > 0 && missing.length < 5 && (
+        <span
+          data-testid="missing-fields"
+          className="truncate text-xs font-semibold text-orange-600"
+        >
+          {missing.map((f) => MISSING_FIELD_LABEL[f]).join(" · ")}
+        </span>
+      )}
       {status && (
         <span
           data-testid="row-status"
@@ -118,15 +135,9 @@ function RowButton({
   );
   const costBlock = (
     <span className="flex shrink-0 flex-col items-end">
-      <span className="font-medium tabular-nums">
-        {row.costDisplay || formatMoney(row.cost)}
-      </span>
-      <span
-        className={`max-w-32 truncate text-xs ${
-          uncategorized ? "font-semibold text-amber-600" : "text-slate-500"
-        }`}
-      >
-        {uncategorized ? "Uncategorized" : row.envelope}
+      <span className="font-medium tabular-nums">{formatCost(row) || "—"}</span>
+      <span className="max-w-32 truncate text-xs text-slate-500">
+        {row.envelope}
       </span>
     </span>
   );
@@ -145,7 +156,7 @@ function RowButton({
     "flex items-center gap-3 self-stretch py-2 hover:bg-teal-50 dark:hover:bg-slate-800";
   const inner = (
     <>
-      {uncategorized && envelopeChoices && !chipsShown ? (
+      {noEnvelope && envelopeChoices && !chipsShown ? (
         <>
           <button
             type="button"
@@ -223,6 +234,7 @@ function RowButton({
         <div className="w-full px-3 pb-2">
           <EnvelopeChipChooser
             inline
+            name={row.name}
             value={row.envelope}
             options={orderEnvelopeOptions(
               envelopeChoices,
@@ -250,6 +262,7 @@ export function ExpensesView({
   showAll,
   allSheetNames = null,
   snapshot,
+  jumpTo = null,
 }: {
   engine: SyncEngine;
   sheetName: string;
@@ -271,16 +284,44 @@ export function ExpensesView({
     | "offline"
     | "recentlySaved"
   >;
+  /**
+   * A request (from outside the list, e.g. the imported rows) to show a row of `sheetName` in
+   * the All filter, scrolled to and highlighted once that pay period is shown. A new `seq`
+   * repeats the request.
+   */
+  jumpTo?: { sheetName: string; rowIndex: number; seq: number } | null;
 }) {
   const [inlineChips] = useInlineEnvelopeChips();
-  const [filter, setFilter] = useState<FilterId>("uncategorized");
-  const [query, setQuery] = useState("");
+  // Restored from, and saved to, the one filter-settings object in preferences.
+  const [filter, setFilterState] = useState<FilterId>(
+    () => getExpensesFilterSettings().filter,
+  );
+  const [query, setQueryState] = useState(
+    () => getExpensesFilterSettings().search,
+  );
+  const setFilter = (next: FilterId) => {
+    setFilterState(next);
+    setExpensesFilterSettings({ filter: next });
+  };
+  const [sort, setSortState] = useState<SortId>(
+    () => getExpensesFilterSettings().sort,
+  );
+  const setSort = (next: SortId) => {
+    setSortState(next);
+    setExpensesFilterSettings({ sort: next });
+  };
+  const setQuery = (next: string) => {
+    setQueryState(next);
+    setExpensesFilterSettings({ search: next });
+  };
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [jumpKey, setJumpKey] = useState<string | null>(null);
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const { all, loadingAll, loadAllFailed, queue } = snapshot;
+  // Balances with every local change applied, shared by every envelope chip of this view
+  const envelopes = useLiveEnvelopes(state, queue);
 
   // Multi-period views read several tabs, so they load on demand only (cached rows show
   // meanwhile), in small batches whose rows appear as they arrive.
@@ -326,8 +367,12 @@ export function ExpensesView({
     return map;
   }, [rows, conflicts, offline, recentlySaved]);
   const groups = useMemo(
-    () => groupRows(rows, filter, query, (r) => statuses.has(r.key)),
-    [rows, filter, query, statuses],
+    () =>
+      sortGroups(
+        groupRows(rows, filter, query, (r) => statuses.has(r.key)),
+        sort,
+      ),
+    [rows, filter, query, statuses, sort],
   );
   const counts = useMemo(() => {
     const result = {} as Record<FilterId, number>;
@@ -386,33 +431,49 @@ export function ExpensesView({
       : null;
   const inlineChoices = (row: ViewRow): string[] | null =>
     sheetOf(row)?.envelopeOptions ?? state?.envelopeOptions ?? null;
-  const inlineEnvelopes = (): EnvelopeRowDto[] | null =>
-    state?.envelopes ?? null;
+  const inlineEnvelopes = (): EnvelopeRowDto[] | null => envelopes;
   const categorize = (row: ViewRow, envelope: string) => {
     const sheet = sheetOf(row);
     const server = (sheet?.transactions ?? state?.transactions ?? []).find(
       (t) => t?.rowIndex === row.rowIndex,
     );
     if (!server) return;
-    recordRecentEnvelope(envelope);
+    recordRecentEnvelope(envelope, row.name);
     engine.enqueueUpdate(sheet?.name ?? state?.sheetName ?? sheetName, server, {
       envelope,
     });
   };
 
+  // A jump requested from outside waits until its pay period is the one shown
+  const [jumpSheet, setJumpSheet] = useState<string | null>(null);
+  const jumpSeq = jumpTo?.seq;
+  useEffect(() => {
+    if (!jumpTo) return;
+    setQuery("");
+    setFilter("all");
+    setJumpKey(`row:${jumpTo.rowIndex}`);
+    setJumpSheet(jumpTo.sheetName);
+    // Only a new request (seq) starts a jump
+  }, [jumpSeq]);
+
   // "Show in All": switch the filter, then scroll to the row once the All list is rendered.
   useEffect(() => {
     if (!jumpKey || filter !== "all") return;
+    if (jumpSheet !== null && (showAll || state?.sheetName !== jumpSheet))
+      return;
     const el = [
       ...(listRef.current?.querySelectorAll<HTMLElement>("[data-row-key]") ??
         []),
     ].find((x) => x.dataset.rowKey === jumpKey);
+    // The row of another pay period may arrive with that pay period's fresh state
+    if (!el && jumpSheet !== null) return;
     el?.scrollIntoView?.({ block: "center" });
     setHighlightKey(jumpKey);
     setJumpKey(null);
+    setJumpSheet(null);
     const timer = setTimeout(() => setHighlightKey(null), 2000);
     return () => clearTimeout(timer);
-  }, [jumpKey, filter, groups]);
+  }, [jumpKey, jumpSheet, filter, groups, showAll, state?.sheetName]);
 
   return (
     <div>
@@ -430,6 +491,18 @@ export function ExpensesView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          <select
+            aria-label="Sort"
+            className={`${inputClass} w-auto max-w-40 shrink-0`}
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortId)}
+          >
+            {SORTS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
         </div>
         <div
           className="flex gap-2 overflow-x-auto"
@@ -477,8 +550,8 @@ export function ExpensesView({
         <p className="py-10 text-center text-slate-500">
           {rows.length === 0
             ? "No transactions in this pay period yet."
-            : filter === "uncategorized" && !query
-              ? "Everything is categorized."
+            : filter === "incomplete" && !query
+              ? "Nothing is incomplete."
               : "Nothing matches."}
         </p>
       ) : (
@@ -540,7 +613,7 @@ export function ExpensesView({
           period={state.sheets.find((x) => x.name === state.sheetName) ?? null}
           envelopeOptions={options}
           envelopeLayoutOptions={state.envelopeOptions}
-          envelopes={state.envelopes}
+          envelopes={envelopes}
           paidWithOptions={state.paidWithOptions}
           onSave={(fields) => engine.enqueueAdd(state.sheetName, fields)}
           onClose={() => setAdding(false)}
@@ -560,7 +633,7 @@ export function ExpensesView({
           envelopeOptions={options}
           envelopeLayoutOptions={rawEnvelopeOptions}
           envelopes={
-            state && openSheetName === state.sheetName ? state.envelopes : null
+            state && openSheetName === state.sheetName ? envelopes : null
           }
           paidWithOptions={
             openAllSheet

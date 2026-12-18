@@ -190,7 +190,7 @@ export function CustomizeVariablesDialog({
         </div>
       )}
       {loaded && (
-        <div className="space-y-3">
+        <div className="space-y-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
           {loaded.issues.length > 0 && (
             <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
               <p className="font-medium">
@@ -249,20 +249,30 @@ export function CustomizeVariablesDialog({
             ))}
           </div>
 
-          <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
-            <div {...panelProps("rules")}>
-              <h3 className="hidden text-base font-semibold lg:block">Rules</h3>
-              <RulesEditor
-                key={loadId}
-                config={candidate}
-                onChange={edit}
-                issues={issues}
-                forwardEmailAddress={forwardEmailAddress}
-                forwardName={forwardName}
-                jsonSeed={loaded.config === null ? loaded.raw : undefined}
-              />
+          <div className="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:gap-4">
+            <div
+              data-testid="rules-column"
+              className="lg:min-h-0 lg:overflow-y-auto"
+            >
+              <div {...panelProps("rules")}>
+                <h3 className="hidden text-base font-semibold lg:block">
+                  Rules
+                </h3>
+                <RulesEditor
+                  key={loadId}
+                  config={candidate}
+                  onChange={edit}
+                  issues={issues}
+                  forwardEmailAddress={forwardEmailAddress}
+                  forwardName={forwardName}
+                  jsonSeed={loaded.config === null ? loaded.raw : undefined}
+                />
+              </div>
             </div>
-            <div className="space-y-4">
+            <div
+              data-testid="tests-column"
+              className="space-y-4 lg:min-h-0 lg:overflow-y-auto"
+            >
               <div {...panelProps("emails")}>
                 <h3 className="hidden text-base font-semibold lg:block">
                   Test emails
@@ -287,7 +297,7 @@ export function CustomizeVariablesDialog({
             </div>
           </div>
 
-          <div className="sticky bottom-0 -mx-4 space-y-2 border-t border-slate-200 bg-white/95 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/95">
+          <div className="sticky bottom-0 -mx-4 shrink-0 space-y-2 border-t border-slate-200 bg-white/95 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/95">
             {save.kind === "saved" && (
               <p
                 role="status"

@@ -46,7 +46,7 @@ function setup(state: PayPeriodStateDto) {
 const rowOf = (name: string) =>
   screen.getByText(name).closest<HTMLElement>("[data-row-key]")!;
 
-describe("uncategorized rows with the chip selector setting", () => {
+describe("rows missing an envelope with the chip selector setting", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
 
@@ -56,7 +56,16 @@ describe("uncategorized rows with the chip selector setting", () => {
       makeRow(1, { name: "Done", envelope: "Gas" }),
     ]);
 
-  it("keeps the dropdown by default", () => {
+  it("shows the chip selector by default", () => {
+    setup(state());
+    expect(screen.queryByLabelText("Envelope for Hardware")).toBeNull();
+    expect(
+      within(rowOf("Hardware")).getByRole("group", { name: "Envelope" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the dropdown when the preference is explicitly off", () => {
+    setInlineEnvelopeChips(false);
     setup(state());
     expect(screen.getByLabelText("Envelope for Hardware")).toBeInTheDocument();
     expect(

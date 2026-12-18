@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReceiptEmailDto, RuleOutcome } from "@budget/shared";
 import type {
   ImportPreview,
@@ -285,5 +286,66 @@ describe("EmailResults", () => {
       render(<EmailResults items={[withImport({ alreadyProcessed: true })]} />);
       expect(section()).toHaveTextContent(/Already processed/);
     });
+  });
+});
+
+describe("EmailResults copy plain body", () => {
+  const one = (plainBody: string): PreviewItem[] => [
+    {
+      email: { ...email, plainBody },
+      outcome: receipt,
+      error: null,
+      import: NO_IMPORT,
+    },
+  ];
+  const stubClipboard = (writeText: (t: string) => Promise<void>) =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+  afterEach(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: undefined,
+      configurable: true,
+    });
+  });
+
+  it("copies the plain body exactly as the engine sees it, then confirms", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    stubClipboard(writeText);
+    render(<EmailResults items={one("Line 1\nLine 2\n")} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Copy plain body" }),
+    );
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith("Line 1\nLine 2\n");
+    expect(await screen.findByText("Copied")).toBeInTheDocument();
+  });
+
+  it("says so when the clipboard is unavailable (insecure context)", async () => {
+    render(<EmailResults items={one("Hello")} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Copy plain body" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      /Copy is not available/,
+    );
+  });
+
+  it("says so when the copy is refused", async () => {
+    stubClipboard(() => Promise.reject(new Error("denied")));
+    render(<EmailResults items={one("Hello")} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Copy plain body" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(/Copy failed/);
+  });
+
+  it("hints when the body contains a carriage return, and not otherwise", () => {
+    const { unmount } = render(<EmailResults items={one("a\r\nb")} />);
+    expect(screen.getByText(/carriage return. characters/)).toBeInTheDocument();
+    unmount();
+    render(<EmailResults items={one("a\nb")} />);
+    expect(screen.queryByText(/carriage return. characters/)).toBeNull();
   });
 });

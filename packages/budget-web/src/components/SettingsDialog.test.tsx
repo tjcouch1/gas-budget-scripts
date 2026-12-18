@@ -314,11 +314,23 @@ describe("SettingsDialog inline envelope chips", () => {
   it("toggles the saved preference", async () => {
     const { user } = await setup();
     const box = screen.getByLabelText(/chips instead of the dropdown/);
-    expect(box).not.toBeChecked();
-    await user.click(box);
     expect(box).toBeChecked();
-    expect(localStorage.getItem("budget.inlineEnvelopeChips")).toBe("1");
     await user.click(box);
+    expect(box).not.toBeChecked();
     expect(localStorage.getItem("budget.inlineEnvelopeChips")).toBe("0");
+    await user.click(box);
+    expect(localStorage.getItem("budget.inlineEnvelopeChips")).toBe("1");
+  });
+});
+
+describe("SettingsDialog feedback", () => {
+  it("links to a prefilled new GitHub issue in a new tab", async () => {
+    await setup();
+    const link = screen.getByRole("link", { name: "Send feedback" });
+    expect(link.getAttribute("href")).toMatch(
+      /^https:\/\/github\.com\/tjcouch1\/gas-budget-scripts\/issues\/new\?/,
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 });

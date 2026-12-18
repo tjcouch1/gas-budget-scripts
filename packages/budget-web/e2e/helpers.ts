@@ -68,7 +68,24 @@ export const backend = {
     ),
 };
 
-export const test = base.extend<{ sheetName: string }>({
+/**
+ * Envelope chips are the default now. Most specs exercise the dropdown, so the fixture stores
+ * the preference explicitly: `false` (dropdown, the default for specs), `true` (chips), or
+ * "default" (store nothing: the app default applies).
+ */
+export const test = base.extend<{
+  sheetName: string;
+  inlineEnvelopeChips: boolean | "default";
+}>({
+  inlineEnvelopeChips: [false, { option: true }],
+  page: async ({ page, inlineEnvelopeChips }, use) => {
+    if (inlineEnvelopeChips !== "default")
+      await page.addInitScript((on) => {
+        if (!localStorage.getItem("budget.inlineEnvelopeChips"))
+          localStorage.setItem("budget.inlineEnvelopeChips", on ? "1" : "0");
+      }, inlineEnvelopeChips);
+    await use(page);
+  },
   sheetName: async ({}, use) => {
     await backend.reset();
     await use(await backend.currentSheet());
@@ -92,7 +109,7 @@ export async function connect(page: Page) {
     .catch(() => {});
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("status").first()).toBeVisible();
-  await expect(page.getByLabel("Pay period")).toBeVisible();
+  await expect(page.getByLabel("Pay period", { exact: true })).toBeVisible();
   await expect(syncedPill(page)).toBeVisible();
   // No stale "enter your credentials" banner from the first load
   await expect(page.getByRole("alert")).toHaveCount(0);

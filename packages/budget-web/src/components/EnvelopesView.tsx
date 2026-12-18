@@ -5,16 +5,21 @@ import {
   ENVELOPE_COLUMNS,
   REMAIN_INDEX,
 } from "../lib/rows.ts";
+import { useLiveEnvelopes } from "../sync/envelopes.ts";
+import type { QueuedMutation } from "../sync/types.ts";
 
 export function EnvelopesView({
   state,
+  queue = [],
   warnings,
 }: {
   state: PayPeriodStateDto;
+  /** Queued changes: the balances include them (see `liveEnvelopes`). */
+  queue?: QueuedMutation[];
   warnings: string[];
 }) {
   const [showAll, setShowAll] = useState(false);
-  const envelopes = state.envelopes;
+  const envelopes = useLiveEnvelopes(state, queue);
 
   if (!envelopes) {
     return (

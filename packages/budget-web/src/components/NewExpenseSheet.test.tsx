@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PayPeriodStateDto } from "@budget/shared";
 import { NewExpenseSheet, todayLocalIso } from "./NewExpenseSheet.tsx";
@@ -7,6 +7,10 @@ import { ExpensesView } from "./ExpensesView.tsx";
 import type { SyncEngine } from "../sync/engine.ts";
 import { buildViewRows } from "../sync/optimistic.ts";
 import { makeRow, makeState } from "../test/fixtures.ts";
+import {
+  getRecentEnvelopesForName,
+  recordRecentEnvelope,
+} from "../lib/preferences.ts";
 
 const SHEET = "3/3/26 - 3/16/26";
 const PERIOD = { startDate: "2026-03-03", endDate: "2026-03-16" };
@@ -315,7 +319,11 @@ describe("NewExpenseSheet choosers", () => {
 });
 
 describe("ExpensesView inline envelope and Show in All", () => {
-  beforeEach(() => localStorage.clear());
+  // These cover the dropdown layout, so the chips preference is explicitly off
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("budget.inlineEnvelopeChips", "0");
+  });
   const snapshot = {
     all: null,
     loadingAll: false,
@@ -345,7 +353,7 @@ describe("ExpensesView inline envelope and Show in All", () => {
     return { engine, state, user: userEvent.setup() };
   }
 
-  it("sets the envelope of an uncategorized row from the list with the row's server copy", async () => {
+  it("sets the envelope of a row missing its envelope from the list with the row's server copy", async () => {
     const { engine, state, user } = setup();
     expect(screen.getAllByLabelText(/^Envelope for/)).toHaveLength(2);
     await user.selectOptions(screen.getByLabelText("Envelope for Aldi"), "Gas");
@@ -389,5 +397,57 @@ describe("ExpensesView inline envelope and Show in All", () => {
       .closest<HTMLElement>("[data-row-key]")!;
     expect(child.innerHTML).not.toMatch(/pl-8/);
     expect(child.className).not.toMatch(/pl-8/);
+  });
+});
+
+describe("NewExpenseSheet amount keyboard", () => {
+  it("the cost field has the full-keyboard button", async () => {
+    render(
+      <NewExpenseSheet
+        period={PERIOD}
+        envelopeOptions={["Groceries", "Gas"]}
+        paidWithOptions={["Credit"]}
+        today="2026-03-07"
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const cost = screen.getByLabelText("Cost");
+    expect(cost).toHaveAttribute("inputmode", "decimal");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Use full keyboard" }),
+    );
+    await waitFor(() => expect(cost).toHaveAttribute("inputmode", "text"));
+  });
+});
+
+describe("NewExpenseSheet recents per name", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("lists the typed name's recent envelopes first and records the choice under it", async () => {
+    recordRecentEnvelope("Gas", "Shell");
+    const user = userEvent.setup();
+    render(
+      <NewExpenseSheet
+        period={PERIOD}
+        envelopeOptions={["Groceries", "Household", "Gas"]}
+        paidWithOptions={["Credit"]}
+        today="2026-03-07"
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const group = () => screen.getByRole("group", { name: "Envelope" });
+    const labels = () =>
+      within(group())
+        .getAllByRole("button", { pressed: false })
+        .map((b) => b.textContent);
+    expect(labels()).toEqual(["Groceries", "Household", "Gas"]);
+    await user.type(screen.getByLabelText("Name"), "SHELL | snack");
+    expect(labels()).toEqual(["Gas", "Groceries", "Household"]);
+    await user.click(
+      within(group()).getByRole("button", { name: "Household" }),
+    );
+    expect(getRecentEnvelopesForName("shell")).toEqual(["Household", "Gas"]);
   });
 });
