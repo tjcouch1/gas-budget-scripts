@@ -27,7 +27,7 @@ packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project
   src/util/a1.util.ts         #   A1 notation helpers shared by the Variables setup utilities
   src/util/util.ts, spreadsheet-util.util.ts
   src/models/                 #   receipt-info, thread-info, thread-list (Gmail parsing)
-  scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer)
+  scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer); BUDGET_SITE / --site bakes the site (build-site.ts)
   test/*.test.ts              #   Vitest characterization tests
   test/gas-mocks/             #   In-memory SpreadsheetApp / GmailApp / Logger / PropertiesService / LockService / ContentService / Utilities / CacheService / UrlFetchApp / Session / ScriptApp / HtmlService mocks; google-oauth.ts = fake Google token endpoint (tests and demo only)
   test/fixtures/              #   Shared pure-data fixtures: receipts.ts (sample emails + expected parse results), sheets.ts (demo/sample sheet data)
@@ -44,6 +44,7 @@ packages/budget-shared/       # @budget/shared: source-only pure TS (no build st
   src/formula-compare.ts      #   compareFormulas (cost formula text, A1 vs R1C1) for conflict auto-accept
   src/fingerprint.ts          #   computeRowFingerprint (FNV-1a), shared by client and server
   src/names.ts                #   split-name helpers, isUnsafeFreeText
+  src/deployment-id.ts        #   short deployment ID (…abc123) and the app link warning, shown by "Get app link" and the web app
   test/*.test.ts
 
 packages/budget-web/          # @budget/web: React 19 + Vite + Tailwind v4 PWA (GitHub Pages, base path /gas-budget-scripts/)

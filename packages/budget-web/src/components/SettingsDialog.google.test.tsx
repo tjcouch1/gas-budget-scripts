@@ -59,6 +59,35 @@ describe("SettingsDialog: Google sign-in", () => {
     expect((await services.vault.loadPending())?.gasWebAppUrl).toBe(GAS);
   });
 
+  it("shows the typed URL's short script ID and that it must match the sheet's Get app link", async () => {
+    const { user } = await setup();
+    expect(screen.queryByText(/Budget script ID/)).toBeNull();
+    await user.type(screen.getByLabelText("Web app URL"), GAS);
+    const id = await screen.findByTestId("script-id");
+    expect(id).toHaveTextContent("Budget script ID: …TEST");
+    expect(id).toHaveTextContent(
+      /must match the ID that "Get app link" shows in your own budget sheet/,
+    );
+  });
+
+  it("shows the saved script's short ID when the URL field is empty", async () => {
+    await setup({ signedIn: true });
+    expect(await screen.findByTestId("script-id")).toHaveTextContent(
+      "Budget script ID: …TEST",
+    );
+  });
+
+  it("names the script and warns about links next to Sign in with Google", async () => {
+    const { user } = await setup();
+    await user.type(screen.getByLabelText("Web app URL"), GAS);
+    await screen.findByRole("button", { name: "Sign in with Google" });
+    const area = screen.getByTestId("sign-in-area");
+    expect(area).toHaveTextContent("Signs in to budget script …TEST");
+    expect(area).toHaveTextContent(
+      "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
+    );
+  });
+
   it("hides the API key when the budget accepts only Google sign-in", async () => {
     const { user } = await setup({ mode: { apiKey: false, google: true } });
     expect(screen.getByLabelText("API key")).toBeInTheDocument();

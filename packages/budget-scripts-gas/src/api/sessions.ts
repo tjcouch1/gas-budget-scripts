@@ -14,6 +14,14 @@ import type { AuthRole } from "@budget/shared";
 import { ApiError } from "./api-error";
 import { resolveRole } from "./access";
 import { constantTimeEquals } from "./auth";
+import { tryWithScriptLock, withScriptLock } from "../util/lock.util";
+
+/** How long session writes wait for the script lock */
+const SESSION_LOCK_TRY_MS = 10000;
+
+const busy = () => {
+  throw new ApiError("busy", "Sign-in is busy. Try again.");
+};
 
 export const SESSION_PREFIX = "auth.session.";
 export const EPOCH_PROPERTY = "AUTH_EPOCH";
@@ -109,6 +117,14 @@ export function pruneSessions(keep = MAX_SESSIONS): void {
 
 /** Stores a new session and returns its token (shown to the client once) */
 export function createSession(email: string, device: unknown): string {
+  return tryWithScriptLock(
+    () => createSessionLocked(email, device),
+    busy,
+    SESSION_LOCK_TRY_MS,
+  );
+}
+
+function createSessionLocked(email: string, device: unknown): string {
   // Room for the new one
   pruneSessions(MAX_SESSIONS - 1);
   const id = Utilities.getUuid().toLowerCase();
@@ -163,19 +179,48 @@ export function verifySession(token: unknown): Principal {
       `${record.email} is no longer shared on this budget. Sign in again with a shared account.`,
     );
   }
-  if (now - record.lastUsed >= TOUCH_INTERVAL_MS) {
-    record.lastUsed = now;
-    props().setProperty(key, JSON.stringify(record));
-  }
+  if (now - record.lastUsed >= TOUCH_INTERVAL_MS)
+    touchSession(key, record, now);
   return { email: record.email, role, sessionId: id };
 }
 
+/**
+ * Writes `lastUsed` under the script lock after re-reading the record, so a sign-out that landed
+ * since it was read is never undone. Throws `unauthorized` when the session is gone. Skips the
+ * write (it is only bookkeeping) when the lock is busy
+ */
+function touchSession(key: string, read: SessionRecord, now: number): void {
+  tryWithScriptLock(
+    () => {
+      const current = readRecord(key);
+      if (
+        !current ||
+        current.hash !== read.hash ||
+        current.epoch !== getEpoch()
+      )
+        throw invalid();
+      current.lastUsed = now;
+      props().setProperty(key, JSON.stringify(current));
+    },
+    () => undefined,
+    SESSION_LOCK_TRY_MS,
+  );
+}
+
 export function revokeSession(sessionId: string): void {
-  props().deleteProperty(SESSION_PREFIX + sessionId);
+  tryWithScriptLock(
+    () => props().deleteProperty(SESSION_PREFIX + sessionId),
+    busy,
+    SESSION_LOCK_TRY_MS,
+  );
 }
 
 /** Signs out every device: bumps `AUTH_EPOCH` and deletes all session records */
 export function revokeAllSessions(): void {
+  withScriptLock(revokeAllSessionsLocked);
+}
+
+function revokeAllSessionsLocked(): void {
   const current = Number.parseInt(getEpoch(), 10);
   props().setProperty(
     EPOCH_PROPERTY,

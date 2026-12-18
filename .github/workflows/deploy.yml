@@ -67,7 +67,17 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run typecheck
       - run: pnpm run test
+      # BUDGET_SITE bakes this environment's site into the script (Script Property BUDGET_SITE
+      # still overrides it), so the sheet needs no hand-set property.
       - run: pnpm run build
+        env:
+          BUDGET_SITE: ${{ needs.setup.outputs.site }}
+      - name: Check the script build is the expected site
+        env:
+          SITE: ${{ needs.setup.outputs.site }}
+        run: |
+          grep -q "? \"$SITE\" : \"\"" packages/budget-scripts-gas/dist/index.js ||
+            { echo "::error::dist/index.js was not built for site $SITE"; exit 1; }
 
       - name: Write clasp credentials and project file
         env:

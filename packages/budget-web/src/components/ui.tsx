@@ -38,6 +38,7 @@ export function Dialog({
   onClose,
   children,
   wide = false,
+  role = "dialog",
 }: {
   /** Accessible name of the dialog; also the visible heading unless `heading` is given. */
   title: string;
@@ -47,6 +48,8 @@ export function Dialog({
   children: ReactNode;
   /** true: sm:max-w-3xl; "xl": also lg:max-w-6xl (two-column editors). */
   wide?: boolean | "xl";
+  /** "alertdialog" for a warning that needs a decision */
+  role?: "dialog" | "alertdialog";
 }) {
   const [dragY, setDragY] = useState(0);
   const dragStart = useRef<number | null>(null);
@@ -67,7 +70,7 @@ export function Dialog({
       }}
     >
       <div
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-label={title}
         style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}

@@ -213,6 +213,44 @@ describe("site guard (BUDGET_SITE)", () => {
     expect((await api("getState", { site: "test" })).ok).toBe(true);
   });
 
+  describe("build-time site (BUDGET_SITE when building)", () => {
+    const g = globalThis as { __BUDGET_SITE__?: string };
+    afterEach(() => {
+      delete g.__BUDGET_SITE__;
+    });
+
+    it("a test build serves the test site without the Script Property", async () => {
+      g.__BUDGET_SITE__ = "test";
+      expect(await api("getState")).toMatchObject(WRONG_SITE);
+      expect((await api("getState", { site: "test" })).ok).toBe(true);
+      const { doGet } = await load();
+      const output = doGet() as unknown as MockTextOutput;
+      expect(JSON.parse(output.getContent()).data.site).toBe("test");
+    });
+
+    it("the Script Property overrides the build-time site", async () => {
+      g.__BUDGET_SITE__ = "test";
+      env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", "prod");
+      expect((await api("getState")).ok).toBe(true);
+      g.__BUDGET_SITE__ = "prod";
+      env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", "test");
+      expect((await api("getState", { site: "test" })).ok).toBe(true);
+    });
+
+    it("a blank Script Property falls back to the build-time site", async () => {
+      g.__BUDGET_SITE__ = "test";
+      env.PropertiesService.scriptProperties.setProperty("BUDGET_SITE", " ");
+      expect((await api("getState", { site: "test" })).ok).toBe(true);
+    });
+
+    it("a prod or unset build stays prod", async () => {
+      g.__BUDGET_SITE__ = "";
+      expect((await api("getState")).ok).toBe(true);
+      g.__BUDGET_SITE__ = "prod";
+      expect((await api("getState")).ok).toBe(true);
+    });
+  });
+
   it("refuses writes from the wrong site without touching the sheet", async () => {
     const before = snapshot(sheet);
     const res = await api("addTransaction", {

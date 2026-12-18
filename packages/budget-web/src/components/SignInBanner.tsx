@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { APP_LINK_WARNING } from "@budget/shared";
 import type { SignInOutcome } from "../auth/sign-in.ts";
 import { Button } from "./ui.tsx";
 
@@ -63,9 +64,19 @@ export function SignInBanner({
       return box(
         "info",
         <>
-          <span>
-            Finish signing in to the Budget app ({outcome.budget})? Continue
-            only if you just started signing in from the Budget app.
+          <span className="space-y-1">
+            <span className="block">
+              Finish signing in to the Budget app? Continue only if you just
+              started signing in from the Budget app.
+            </span>
+            <span className="block">
+              Your sign-in goes to budget script{" "}
+              <strong>{outcome.shortId}</strong> at{" "}
+              <code className="break-all">{outcome.target}</code>. It must match
+              the ID that &quot;Get app link&quot; shows in your own budget
+              sheet.
+            </span>
+            <span className="block font-semibold">{APP_LINK_WARNING}</span>
           </span>
           <span className="flex gap-2">
             <Button

@@ -200,7 +200,9 @@ describe("hand-off when the redirect lands outside the app (installed iOS app)",
     const outcome = await elsewhere.signIn.completeRedirect(params);
     expect(outcome.kind).toBe("confirm-handoff");
     if (outcome.kind !== "confirm-handoff") return;
-    expect(outcome.budget).toBe("script.google.com");
+    // The page names the exact target: host + path with the deployment ID suffix
+    expect(outcome.target).toBe("script.google.com/macros/s/…TEST/exec");
+    expect(outcome.shortId).toBe("…TEST");
     // Nothing is sent until the person confirms
     expect(actions()).toEqual(["getAuthConfig"]);
     expect(await outcome.confirm()).toEqual({ kind: "handed-off" });

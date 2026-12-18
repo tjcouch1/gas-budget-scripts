@@ -1,4 +1,8 @@
-import type { AuthConfigDto } from "@budget/shared";
+import {
+  APP_LINK_WARNING,
+  shortDeploymentId,
+  type AuthConfigDto,
+} from "@budget/shared";
 import { buildFeedbackUrl } from "../lib/feedback.ts";
 import { useEffect, useRef, useState } from "react";
 import { validateGasUrl } from "../crypto/credential-vault.ts";
@@ -58,12 +62,23 @@ export function SettingsDialog({
   // Sign-in methods of the typed URL's budget (or the saved one's); null while unknown
   const [authConfig, setAuthConfig] = useState<AuthConfigDto | null>(null);
 
+  // Short ID of the saved script (`…abc123`); the decrypted URL itself is not kept
+  const [savedShortId, setSavedShortId] = useState<string | null>(null);
+
   useEffect(() => {
     void services.vault.hasCredentials().then(setSaved);
     void services.getAccount().then(setAccount);
+    void services.vault
+      .load()
+      .catch(() => null)
+      .then((saved) =>
+        setSavedShortId(saved ? shortDeploymentId(saved.gasWebAppUrl) : null),
+      );
   }, [services]);
 
   const typedUrl = validateGasUrl(url) ? url.trim() : null;
+  // The script that Sign in and Save would use
+  const shownShortId = typedUrl ? shortDeploymentId(typedUrl) : savedShortId;
   useEffect(() => {
     let cancelled = false;
     setAuthConfig(null);
@@ -147,6 +162,7 @@ export function SettingsDialog({
       await services.signOut();
       setAccount(null);
       setSaved(false);
+      setSavedShortId(null);
       setMessage({ kind: "ok", text: "Signed out on this device." });
       onChanged();
     } finally {
@@ -160,6 +176,7 @@ export function SettingsDialog({
     try {
       if (!(await confirmSwitch(url))) return;
       await services.vault.save(candidate);
+      setSavedShortId(shortDeploymentId(url));
       // Ask the browser not to evict our storage (important on iOS Safari).
       if (services.vault.persistent) void navigator.storage?.persist?.();
       setUrl("");
@@ -190,6 +207,7 @@ export function SettingsDialog({
     await services.vault.forget();
     setDiscardCount(null);
     setSaved(false);
+    setSavedShortId(null);
     setAccount(null);
     setMessage({
       kind: "ok",
@@ -262,8 +280,17 @@ export function SettingsDialog({
             }}
           />
         </label>
+        {shownShortId && (
+          <p
+            data-testid="script-id"
+            className="text-xs text-slate-600 dark:text-slate-400"
+          >
+            Budget script ID: <strong>{shownShortId}</strong>. It must match the
+            ID that &quot;Get app link&quot; shows in your own budget sheet.
+          </p>
+        )}
         {authConfig?.google && (
-          <div>
+          <div data-testid="sign-in-area" className="space-y-2">
             <Button
               variant="primary"
               onClick={() => void signInWithGoogle()}
@@ -271,6 +298,14 @@ export function SettingsDialog({
             >
               Sign in with Google
             </Button>
+            {shownShortId && (
+              <p className="text-sm">
+                Signs in to budget script <strong>{shownShortId}</strong>.
+              </p>
+            )}
+            <p className="rounded-lg border border-amber-400 bg-amber-50 p-2 text-sm font-semibold text-amber-900 dark:border-amber-600 dark:bg-amber-950 dark:text-amber-200">
+              {APP_LINK_WARNING}
+            </p>
           </div>
         )}
         {showApiKey && (

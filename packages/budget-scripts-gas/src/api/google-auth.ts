@@ -15,6 +15,7 @@ import type { AuthConfigDto, AuthMode, SignInResultDto } from "@budget/shared";
 import { ApiError } from "./api-error";
 import { normalizeEmail, resolveRole } from "./access";
 import { createSession } from "./sessions";
+import { tryWithScriptLock } from "../util/lock.util";
 
 export const CLIENT_ID_PROPERTY = "OAUTH_CLIENT_ID";
 export const CLIENT_SECRET_PROPERTY = "OAUTH_CLIENT_SECRET";
@@ -36,6 +37,8 @@ const VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
 const NONCE_PATTERN = /^[A-Za-z0-9._~-]{16,256}$/;
 
 const SIGN_IN_FAILED = "Google sign-in failed. Please try again.";
+/** How long sign-in waits for the script lock (taking a code, storing a session) */
+export const SIGN_IN_LOCK_TRY_MS = 10000;
 
 const props = () => PropertiesService.getScriptProperties();
 const property = (name: string) => props().getProperty(name)?.trim() || "";
@@ -127,6 +130,19 @@ export function handleOAuthCallback(
 
 /** Takes the parked code for `state` (marking it used), or null when there is none */
 function takeParkedCode(
+  state: string,
+): { code: string; redirectUri: string } | null {
+  // Under the script lock: two parallel claims for one state cannot both read the code
+  return tryWithScriptLock(
+    () => takeParkedCodeLocked(state),
+    () => {
+      throw new ApiError("busy", "Sign-in is busy. Try again.");
+    },
+    SIGN_IN_LOCK_TRY_MS,
+  );
+}
+
+function takeParkedCodeLocked(
   state: string,
 ): { code: string; redirectUri: string } | null {
   const cache = CacheService.getScriptCache();

@@ -307,6 +307,49 @@ describe("sign-in handoff (oauthCallback + oauthClaim)", () => {
     expect(env.UrlFetchApp.calls).toHaveLength(1);
   });
 
+  it("two parallel claims for the same state: one session, the second fails cleanly", async () => {
+    const a = newAttempt();
+    await callback(a.state, googleApproves(EDITOR, a));
+    const { doPost } = await load();
+    const post = (request: Record<string, unknown>) =>
+      JSON.parse(
+        (
+          doPost({
+            postData: { contents: JSON.stringify(request) },
+          } as unknown as GoogleAppsScript.Events.DoPost) as unknown as MockTextOutput
+        ).getContent(),
+      );
+    const request = {
+      apiVersion: 1,
+      action: "oauthClaim",
+      state: a.state,
+      codeVerifier: a.verifier,
+      nonce: a.nonce,
+    };
+    // The second claim runs (as another execution) while the first one reads the parked code
+    const cache = env.CacheService.scriptCache;
+    const lock = env.LockService.scriptLock;
+    const realGet = cache.get.bind(cache);
+    let second: any;
+    let raced = false;
+    vi.spyOn(cache, "get").mockImplementation((key: string) => {
+      if (!raced && key.startsWith("auth.code.")) {
+        raced = true;
+        // Another execution cannot take the lock while this one holds it
+        lock.contended = lock.held;
+        second = post(request);
+        lock.contended = false;
+      }
+      return realGet(key);
+    });
+    const first = post(request);
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(false);
+    expect(["busy", "bad_request"]).toContain(second.error.code);
+    expect(env.UrlFetchApp.calls).toHaveLength(1);
+    expect(sessionKeys()).toHaveLength(1);
+  });
+
   it("refuses a second callback for the same state (the first code wins)", async () => {
     const a = newAttempt();
     await callback(a.state, googleApproves(EDITOR, a));
@@ -546,6 +589,43 @@ describe("sessions", () => {
     expect(sessionKeys()).toHaveLength(1);
   });
 
+  it("a sign-out racing a lastUsed update does not bring the session back", async () => {
+    const session = await sessionFor(EDITOR);
+    const key = sessionKeys()[0];
+    // Due for a lastUsed update
+    vi.setSystemTime(T0.getTime() + 2 * 60 * 60 * 1000);
+    const { doPost } = await load();
+    const post = (request: Record<string, unknown>) =>
+      JSON.parse(
+        (
+          doPost({
+            postData: { contents: JSON.stringify(request) },
+          } as unknown as GoogleAppsScript.Events.DoPost) as unknown as MockTextOutput
+        ).getContent(),
+      );
+    // The sign-out (another execution) lands right after this request read the session
+    const realGet = props.getProperty.bind(props);
+    let signedOut: any;
+    let raced = false;
+    vi.spyOn(props, "getProperty").mockImplementation((name: string) => {
+      const value = realGet(name);
+      if (!raced && name === key) {
+        raced = true;
+        signedOut = post({ apiVersion: 1, session, action: "signOut" });
+      }
+      return value;
+    });
+    const racing = post({ apiVersion: 1, session, action: "getReceiptRules" });
+    expect(signedOut).toEqual({ ok: true, data: {} });
+    expect(racing.ok).toBe(false);
+    expect(racing.error.code).toBe("unauthorized");
+    expect(sessionKeys()).toEqual([]);
+    vi.restoreAllMocks();
+    expect((await as(session, "getReceiptRules")).error.code).toBe(
+      "unauthorized",
+    );
+  });
+
   it("is cut off (and deleted) once the person is unshared and the cached lists expire", async () => {
     const session = await sessionFor(EDITOR);
     env.spreadsheet.editors = [OWNER];
@@ -755,8 +835,11 @@ describe("sheet menu: sign out all devices and app link", () => {
       "https://script.google.com/macros/s/<deployment-id>/exec";
     const { getAppLink } = await load();
     const link = getAppLink();
+    // The cell output: the link, then the short ID (none here: not a real ID) and the warning
     expect(link).toBe(
-      `${APP_URL}#gas=${encodeURIComponent("https://script.google.com/macros/s/<deployment-id>/exec")}`,
+      `${APP_URL}#gas=${encodeURIComponent("https://script.google.com/macros/s/<deployment-id>/exec")}
+` +
+        "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
     );
     const [dialog] = env.SpreadsheetApp.ui.dialogs;
     expect(dialog.title).toBe("Budget app link");
@@ -765,6 +848,23 @@ describe("sheet menu: sign out all devices and app link", () => {
       `href="${APP_URL}#gas=${encodeURIComponent("https://script.google.com/macros/s/<deployment-id>/exec")}"`,
     );
     expect(dialog.html).not.toContain("<deployment-id>");
+  });
+
+  it("getAppLink shows the deployment's short ID and the link safety warning", async () => {
+    env.ScriptApp.serviceUrl =
+      "https://script.google.com/macros/s/AKfycbDEPLOYxyz789/exec";
+    const { getAppLink } = await load();
+    const output = getAppLink();
+    expect(output).toContain("Budget script ID …xyz789");
+    expect(output).toContain(
+      "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
+    );
+    const [dialog] = env.SpreadsheetApp.ui.dialogs;
+    expect(dialog.html).toContain("…xyz789");
+    expect(dialog.html).toContain(
+      "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
+    );
+    expect(dialog.html).toMatch(/must match/i);
   });
 
   it("getAppLink prefers WEB_APP_URL when ScriptApp gives a /dev URL", async () => {

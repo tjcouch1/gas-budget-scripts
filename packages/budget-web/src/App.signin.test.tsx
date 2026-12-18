@@ -5,8 +5,11 @@ import { App } from "./App.tsx";
 import { MemoryKeyValueStore } from "./crypto/kv-store.ts";
 import { createServices } from "./services.ts";
 import type { RedirectParams } from "./auth/google-sign-in.ts";
-import { fakeGas, GAS, SESSION } from "./test/fake-gas-auth.ts";
+import { fakeGas, GAS, OTHER_GAS, SESSION } from "./test/fake-gas-auth.ts";
 import { makeRow, makeState } from "./test/fixtures.ts";
+
+const LINK_WARNING =
+  "Only use the sign-in link from your own budget sheet\\. A bad link could let someone act on your behalf\\.";
 
 function newServices(gas = fakeGas()) {
   const cacheStore = new MemoryKeyValueStore();
@@ -71,7 +74,16 @@ describe("App: coming back from Google", () => {
     // The redirect opens in another context (e.g. Safari instead of the installed app)
     const elsewhere = newServices(gas).services;
     const user = renderApp(elsewhere, { redirect: params });
-    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    const continueButton = await screen.findByRole("button", {
+      name: "Continue",
+    });
+    // The hand-off page names the exact target and warns about links
+    expect(
+      screen.getByText(/script\.google\.com\/macros\/s\/…TEST\/exec/),
+    ).toBeVisible();
+    expect(screen.getByText(/…TEST/, { selector: "strong" })).toBeVisible();
+    expect(screen.getByText(new RegExp(LINK_WARNING))).toBeVisible();
+    await user.click(continueButton);
     expect(
       await screen.findByText("Sign-in finished — return to the Budget app."),
     ).toBeVisible();
@@ -121,6 +133,72 @@ describe("App: coming back from Google", () => {
       name: "Connection settings",
     });
     expect(dialog.querySelector("input[type=url]")).toHaveValue(GAS);
+  });
+});
+
+describe("App: an app link when a budget script is already saved", () => {
+  async function savedServices() {
+    const { gas, services } = newServices();
+    await services.vault.save({
+      gasWebAppUrl: GAS,
+      session: SESSION,
+      email: "editor@example.com",
+      role: "editor",
+    });
+    return { gas, services };
+  }
+
+  it("the same script: no warning, nothing replaced", async () => {
+    const { services } = await savedServices();
+    renderApp(services, { appLinkUrl: GAS });
+    await screen.findByRole("dialog", { name: "Connection settings" });
+    expect(
+      screen.queryByRole("alertdialog", { name: /different budget script/i }),
+    ).toBeNull();
+    expect((await services.vault.load())?.gasWebAppUrl).toBe(GAS);
+  });
+
+  it("a different script: warns, and keeping the current one is the default", async () => {
+    const { services } = await savedServices();
+    const user = renderApp(services, { appLinkUrl: OTHER_GAS });
+    const warning = await screen.findByRole("alertdialog", {
+      name: /different budget script/i,
+    });
+    expect(warning).toHaveTextContent("…TEST → …OTHER");
+    expect(warning).toHaveTextContent(
+      'Only continue if you got this link directly from your own budget sheet\'s "Get app link". A wrong link can let someone act as you.',
+    );
+    const keep = screen.getByRole("button", { name: "Keep my current script" });
+    expect(keep).toHaveFocus();
+    // Never filled in behind the warning
+    expect(
+      screen.queryByRole("dialog", { name: "Connection settings" }),
+    ).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(
+      screen.queryByRole("alertdialog", { name: /different budget script/i }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Connection settings" }),
+    ).toBeNull();
+    expect((await services.vault.load())?.gasWebAppUrl).toBe(GAS);
+  });
+
+  it("a different script: replacing needs an explicit confirm, then fills Settings", async () => {
+    const { services } = await savedServices();
+    const user = renderApp(services, { appLinkUrl: OTHER_GAS });
+    await screen.findByRole("alertdialog", {
+      name: /different budget script/i,
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Replace with the new script" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Connection settings",
+    });
+    expect(dialog.querySelector("input[type=url]")).toHaveValue(OTHER_GAS);
+    // Nothing saved until the person signs in or saves there
+    expect((await services.vault.load())?.gasWebAppUrl).toBe(GAS);
   });
 });
 

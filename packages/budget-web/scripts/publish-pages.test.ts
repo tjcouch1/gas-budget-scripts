@@ -113,7 +113,8 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-describe("publish-pages.sh", () => {
+// Each test runs bash and several git processes, which can take over 5 s on Windows under load
+describe("publish-pages.sh", { timeout: 30000 }, () => {
   it("prod replaces the root, removes stale root files, and keeps test/ and .nojekyll byte for byte", () => {
     const before = remoteFiles();
     const res = publish(

@@ -537,7 +537,9 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
     };
     edit("A11");
     expect(main.getRange("C11").getValue()).toBe(
-      `https://app.example.com/budget/#gas=${encodeURIComponent("https://script.google.com/macros/s/abc/exec")}`,
+      `https://app.example.com/budget/#gas=${encodeURIComponent("https://script.google.com/macros/s/abc/exec")}
+` +
+        "Budget script ID …abc. Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
     );
     expect(main.getRange("A11").getValue()).toBe("FALSE");
     edit("A12");

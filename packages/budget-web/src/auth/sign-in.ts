@@ -11,7 +11,13 @@
  *    person confirms) and asks them to return to the app, which claims it with `finishPending`
  *    (on focus, or the "Finish sign-in" button). The code is useless without the verifier.
  */
-import type { AuthConfigDto, AuthRole, SignInResultDto } from "@budget/shared";
+import {
+  describeExecTarget,
+  shortDeploymentId,
+  type AuthConfigDto,
+  type AuthRole,
+  type SignInResultDto,
+} from "@budget/shared";
 import { ApiError, type CallPublicApi } from "../api/client.ts";
 import {
   type CredentialVault,
@@ -39,10 +45,13 @@ export type SignInOutcome =
   | { kind: "signed-in"; email: string; role: AuthRole }
   /** The code has not been handed over yet (the redirect went to another browser context). */
   | { kind: "waiting" }
-  /** Landed outside the app: hand the code to `budget` only after the person confirms. */
+  /** Landed outside the app: hand the code to `target` only after the person confirms. */
   | {
       kind: "confirm-handoff";
-      budget: string;
+      /** Host + path of the target /exec URL with the deployment ID suffix (`describeExecTarget`) */
+      target: string;
+      /** The deployment's short ID (`…abc123`), as "Get app link" shows it */
+      shortId: string;
       confirm: () => Promise<SignInOutcome>;
     }
   /** Handed over: the person should return to the Budget app to finish. */
@@ -176,7 +185,8 @@ export class GoogleSignIn {
       const redirectUri = appRedirectUri();
       return {
         kind: "confirm-handoff",
-        budget: new URL(gasWebAppUrl).host,
+        target: describeExecTarget(gasWebAppUrl),
+        shortId: shortDeploymentId(gasWebAppUrl) ?? "",
         confirm: async () => {
           try {
             await this.callPublic(gasWebAppUrl, {
