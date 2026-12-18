@@ -1,0 +1,194 @@
+# Deploys one environment per push (README "Release process"):
+#   deploy-budget-sheet      -> environment "production": real sheet's script + the site root
+#   deploy-budget-sheet-test -> environment "test":       test sheet's script + /test/
+# Order: checks -> GAS push + redeploy -> web build (this run only) -> publish to gh-pages.
+# If the GAS step fails, the site keeps its previous build. Each site's publish writes only its
+# own files on gh-pages (packages/budget-web/scripts/publish-pages.sh).
+#
+# AGENTS.md: agents never push the deploy branches, run or re-run this workflow, or touch its
+# secrets/variables.
+name: Deploy
+
+on:
+  push:
+    branches: [deploy-budget-sheet, deploy-budget-sheet-test]
+  workflow_dispatch:
+
+# One run at a time per branch; a newer run waits (and replaces an older pending one, which is
+# fine: the newer commit contains it). Prod and test use different groups so neither cancels the
+# other; their gh-pages publishes touch disjoint paths and retry on a non-fast-forward.
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.map.outputs.environment }}
+      site: ${{ steps.map.outputs.site }}
+    steps:
+      - id: map
+        name: Map the branch to its environment
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/deploy-budget-sheet) env=production; site=prod ;;
+            refs/heads/deploy-budget-sheet-test) env=test; site=test ;;
+            *)
+              echo "::error::Deploys run only from deploy-budget-sheet or deploy-budget-sheet-test, not $GITHUB_REF"
+              exit 1
+              ;;
+          esac
+          echo "environment=$env" >> "$GITHUB_OUTPUT"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+
+  gas:
+    needs: setup
+    runs-on: ubuntu-latest
+    # Branch-restricted environment: only this branch's runs receive its secrets.
+    environment: ${{ needs.setup.outputs.environment }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # e2e runs in ci.yml; deploy branches are merges of a green main.
+      - run: pnpm run format:check
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run test
+      # BUDGET_SITE bakes this environment's site into the script (Script Property BUDGET_SITE
+      # still overrides it), so the sheet needs no hand-set property.
+      - run: pnpm run build
+        env:
+          BUDGET_SITE: ${{ needs.setup.outputs.site }}
+
+      - name: Write clasp credentials and project file
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          for name in CLASPRC_JSON GAS_SCRIPT_ID GAS_DEPLOYMENT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name is not set in the ${{ needs.setup.outputs.environment }} environment"
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > "$RUNNER_TEMP/clasprc.json"
+          node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$RUNNER_TEMP/clasprc.json" \
+            || { echo "::error::CLASPRC_JSON is not valid JSON"; exit 1; }
+          node -e 'require("fs").writeFileSync("packages/budget-scripts-gas/.clasp.json", JSON.stringify({ scriptId: process.env.GAS_SCRIPT_ID, rootDir: "./dist" }))'
+
+      - name: Push the script (HEAD code)
+        working-directory: packages/budget-scripts-gas
+        env:
+          clasp_config_auth: ${{ runner.temp }}/clasprc.json
+        run: pnpm exec clasp push --force
+
+      - name: Check the version count (Apps Script keeps at most 200)
+        working-directory: packages/budget-scripts-gas
+        env:
+          clasp_config_auth: ${{ runner.temp }}/clasprc.json
+        run: |
+          count=$(pnpm exec clasp --json list-versions | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s||"[]");console.log(Array.isArray(v)?v.length:0)})')
+          echo "The script has $count versions."
+          if [ "$count" -ge 199 ]; then
+            echo "::error::$count of 200 Apps Script versions used. Delete old versions (README: Release process) and re-run."
+            exit 1
+          elif [ "$count" -gt 180 ]; then
+            echo "::warning::$count of 200 Apps Script versions used. Delete old versions soon (README: Release process)."
+          fi
+
+      - name: Redeploy the web app (new version, same /exec URL)
+        working-directory: packages/budget-scripts-gas
+        env:
+          clasp_config_auth: ${{ runner.temp }}/clasprc.json
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: pnpm exec clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "ci ${GITHUB_SHA::7}"
+
+      - name: Remove credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/clasprc.json" packages/budget-scripts-gas/.clasp.json
+
+  web:
+    needs: [setup, gas]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      # The web package postinstall generates public/licenses.html.
+      - run: pnpm install --frozen-lockfile
+      # VITE_SITE picks the base path (/gas-budget-scripts/ or /gas-budget-scripts/test/), the
+      # manifest, the service worker caches and the storage names (src/lib/site-build.ts).
+      - run: pnpm --filter @budget/web run build
+        env:
+          VITE_SITE: ${{ needs.setup.outputs.site }}
+      - name: Check the build is the expected site
+        env:
+          SITE: ${{ needs.setup.outputs.site }}
+        working-directory: packages/budget-web/dist
+        run: |
+          if [ "$SITE" = prod ] && [ -e test ]; then echo "::error::prod build contains test/"; exit 1; fi
+          expected=/gas-budget-scripts/; [ "$SITE" = test ] && expected=/gas-budget-scripts/test/
+          id=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("manifest.webmanifest","utf8")).id)')
+          [ "$id" = "$expected" ] || { echo "::error::manifest id is $id, expected $expected"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          # Unique per run attempt: publish uses only the build made in this run.
+          name: site-${{ needs.setup.outputs.site }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/budget-web/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [setup, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      # Only the publish script from this commit, without credentials
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: src
+          persist-credentials: false
+          sparse-checkout: packages/budget-web/scripts/publish-pages.sh
+          sparse-checkout-cone-mode: false
+      # gh-pages, with push credentials for origin
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: gh-pages
+          path: pages
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: site-${{ needs.setup.outputs.site }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build
+      - name: Publish this site's files to gh-pages
+        run: bash src/packages/budget-web/scripts/publish-pages.sh "${{ needs.setup.outputs.site }}" build pages
+      - name: Request a Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent \
+            || echo "::warning::Could not request a Pages build (is the Pages source 'Deploy from a branch: gh-pages'?). Pages may still build from the push."
