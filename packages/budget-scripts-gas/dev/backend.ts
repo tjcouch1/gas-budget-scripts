@@ -13,19 +13,34 @@ import {
   VARIABLES_RANGE,
 } from "../src/util/variables.util.ts";
 import {
+  FakeGoogleOAuth,
   installGasGlobals,
   makeThread,
   type AnySheet,
   type GasEnv,
 } from "../test/gas-mocks/index.ts";
 import {
+  DEMO_ACCOUNTS,
   DEMO_API_KEY,
+  DEMO_OAUTH_CLIENT_ID,
+  DEMO_OAUTH_CLIENT_SECRET,
   seedDemo,
   TRANSACTIONS_MAX,
   TRANSACTIONS_START,
 } from "./seed.ts";
 
-export { DEMO_API_KEY };
+export { DEMO_ACCOUNTS, DEMO_API_KEY };
+
+/** What the fake Google authorize page received, plus the account picked */
+export interface DemoAuthorization {
+  email: string;
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  nonce: string;
+  codeChallenge: string;
+  codeChallengeMethod: string;
+}
 
 /** Columns of the transaction table the debug endpoints read and write */
 const COLUMNS = [
@@ -42,9 +57,15 @@ type Json = Record<string, unknown>;
 
 export class DemoBackend {
   readonly env: GasEnv;
+  /** Fake Google (authorize page + token endpoint); dev only, never part of src/ */
+  readonly google = new FakeGoogleOAuth(
+    DEMO_OAUTH_CLIENT_ID,
+    DEMO_OAUTH_CLIENT_SECRET,
+  );
 
   constructor() {
     this.env = installGasGlobals();
+    this.env.UrlFetchApp.handler = (call) => this.google.handle(call);
     this.env.spreadsheet.evaluateFormulas = true;
     this.useRealisticGmailSearch();
     seedDemo(this.env);
@@ -121,6 +142,7 @@ export class DemoBackend {
 
   /** Replaces all state with the seed (used by `--reset`-style restarts and the e2e tests) */
   reset() {
+    this.google.codes.clear();
     seedDemo(this.env);
     this.env.LockService.scriptLock.contended = false;
   }
@@ -137,6 +159,29 @@ export class DemoBackend {
   }
 
   // #region debug helpers (test-only inspection and mutation, never part of the GAS API)
+
+  /**
+   * The fake Google account picker approved `email`: returns where Google would redirect
+   * (`redirectUri?code=...&state=...`). Checks the request like Google would for our client
+   */
+  approveAuthorization(a: DemoAuthorization): string {
+    if (a.clientId !== DEMO_OAUTH_CLIENT_ID)
+      throw new Error("Unknown OAuth client");
+    if (a.codeChallengeMethod !== "S256")
+      throw new Error("code_challenge_method must be S256");
+    if (!a.state || !a.nonce || !a.codeChallenge)
+      throw new Error("state, nonce and code_challenge are required");
+    const code = this.google.authorize({
+      email: a.email,
+      nonce: a.nonce,
+      codeChallenge: a.codeChallenge,
+      redirectUri: a.redirectUri,
+    });
+    const url = new URL(a.redirectUri);
+    url.searchParams.set("code", code);
+    url.searchParams.set("state", a.state);
+    return url.toString();
+  }
 
   private getSheet(name: string): AnySheet {
     const sheet = this.env.spreadsheet.getSheetByName(name);

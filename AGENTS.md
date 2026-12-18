@@ -16,6 +16,8 @@ web-plan.md                   # Plan for the PWA frontend + GAS JSON API
 packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project (TypeScript)
   src/index.ts                #   GAS entry point: triggers, menu actions, custom sheet formulas, doGet/doPost (all exported)
   src/api/                    #   Web App JSON API: router (doGet/doPost), auth (API_KEY), site (BUDGET_SITE guard: wrong_site), handlers, serialize (DTOs)
+  src/api/google-auth.ts, sessions.ts, access.ts  # Google sign-in (oauthCallback/oauthClaim, token exchange), sessions, sharing roles
+  src/api/auth-menu.ts        #   Sheet menu "Get app link" and "Sign out all devices"
   src/util/budgeting.util.ts  #   Receipt import (recordReceiptsCore), transaction sheet creation, splitTransaction (N children)
   src/util/receipt-rules.util.ts, global-variables-setup.util.ts  # load/validate ReceiptRules; setupAddOptionalGlobalVariables
   src/api/receipt-rules-handlers.ts  #   fetchReceiptEmails (read-only), getReceiptRules, saveReceiptRules
@@ -27,7 +29,7 @@ packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project
   src/models/                 #   receipt-info, thread-info, thread-list (Gmail parsing)
   scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer)
   test/*.test.ts              #   Vitest characterization tests
-  test/gas-mocks/             #   In-memory SpreadsheetApp / GmailApp / Logger / PropertiesService / LockService / ContentService / Utilities mocks
+  test/gas-mocks/             #   In-memory SpreadsheetApp / GmailApp / Logger / PropertiesService / LockService / ContentService / Utilities / CacheService / UrlFetchApp / Session / ScriptApp / HtmlService mocks; google-oauth.ts = fake Google token endpoint (tests and demo only)
   test/fixtures/              #   Shared pure-data fixtures: receipts.ts (sample emails + expected parse results), sheets.ts (demo/sample sheet data)
   dev/, scripts/dev-server.ts #   Local demo backend: real doPost/doGet on the mocks + HTTP server (`pnpm run demo`), bundled to .demo/ (gitignored)
   appsscript.json             #   GAS manifest (copied to dist/ by the build)
@@ -46,7 +48,8 @@ packages/budget-shared/       # @budget/shared: source-only pure TS (no build st
 
 packages/budget-web/          # @budget/web: React 19 + Vite + Tailwind v4 PWA (GitHub Pages, base path /gas-budget-scripts/)
   src/crypto/                 #   credential-vault.ts (non-extractable AES-GCM CryptoKey in IndexedDB), kv-store.ts
-  src/api/client.ts           #   callApi: POST text/plain, redirect follow, key in body, typed errors
+  src/api/client.ts           #   callApi: POST text/plain, redirect follow, key or session in body, typed errors
+  src/auth/                   #   Google sign-in: PKCE/state/nonce, redirect + app-link parsing (google-sign-in.ts), flow (sign-in.ts)
   src/sync/                   #   engine.ts (cache, FIFO queue, conflicts, receipts), optimistic.ts
   src/components/variables/   #   Customize variables dialog (rules editor, email fetcher, live preview)
   src/lib/, src/components/   #   pure row/split helpers; React UI
@@ -71,14 +74,14 @@ Paths such as `src/`, `test/`, `scripts/` in the rules below are relative to `pa
 
 1. **NEVER Hardcode Secrets, URLs, or Personal Identifiers:**
    - **NEVER** commit, hardcode, or place real Google Apps Script Web App Deployment URLs (`https://script.google.com/macros/s/<id>/exec`), Script IDs, API keys, tokens, Spreadsheet IDs, or personal email addresses in any source file, test file, configuration file, `.env` file committed to git, or documentation. Use placeholders such as `SCRIPT_PROJECT_ID`, `<deployment-id>`, and `@example.com` addresses in tests (see `packages/budget-scripts-gas/test/gas-mocks/index.ts`). Public vendor sender addresses already in `src/` (Chase/PayPal/Venmo) are not personal identifiers.
-   - In the GAS code, all secrets (such as `API_KEY`) MUST be read at runtime from `PropertiesService.getScriptProperties()`.
-   - In the web app, the GAS Deployment URL and `API_KEY` MUST be provided by the user at runtime via the UI Settings dialog.
+   - In the GAS code, all secrets (such as `API_KEY`, `OAUTH_CLIENT_SECRET`) MUST be read at runtime from `PropertiesService.getScriptProperties()`. Store only hashes of session tokens. Never log codes, verifiers, tokens or secrets.
+   - In the web app, the GAS Deployment URL and `API_KEY` MUST be provided by the user at runtime via the UI Settings dialog (or the URL via an app link's `#gas=` fragment). The OAuth client ID comes from the server (`getAuthConfig`), never from the bundle.
    - `.clasp*.json` files are gitignored (they contain the Script ID). Never commit them.
 2. **NEVER Store Plaintext Credentials in `localStorage`:**
-   - In the web app, connection credentials (`gasWebAppUrl` and `apiKey`) MUST be encrypted using the Web Crypto API (`crypto.subtle`) with a non-extractable (`extractable: false`) `AES-GCM` 256-bit `CryptoKey` stored in `IndexedDB`.
+   - In the web app, connection credentials (`gasWebAppUrl` and `apiKey` or the Google `session`, and a pending sign-in's PKCE verifier) MUST be encrypted using the Web Crypto API (`crypto.subtle`) with a non-extractable (`extractable: false`) `AES-GCM` 256-bit `CryptoKey` stored in `IndexedDB`.
    - Only encrypted ciphertext (`iv` + `ciphertext`) may be persisted. Decrypt only in-memory, inside the request execution scope.
    - This protects against copying stored data off the device; it does NOT protect against script running in the page (XSS). Never add third-party scripts loaded at runtime, `eval`, `new Function`, or `dangerouslySetInnerHTML` with sheet data.
-3. **Never authenticate via URL query strings.** The API key travels only in the JSON body of `POST` requests (GAS `doPost` cannot read request headers).
+3. **Never authenticate via URL query strings.** The API key and the session token travel only in the JSON body of `POST` requests (GAS `doPost` cannot read request headers). The only exception is Google's one-time `code` and `state` on the redirect back to the app, which the app removes from the address bar at once. No Google JavaScript runs in the page: sign-in is a full-page redirect.
 4. **Never write unvalidated user text that GAS will interpret as a formula.** `Range.setValues()` treats any string beginning with `=` as a formula. Cost formulas must be produced only by the shared formula builder from an expression validated by the shared math parser. Free-text fields (e.g. `Name`) beginning with `=`, `+`, `-`, or `@` must be rejected or prefixed with `'` server-side.
 
 ---

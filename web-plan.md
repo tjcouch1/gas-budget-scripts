@@ -332,6 +332,7 @@ type ApiResponse<T> =
       error: {
         code:
           | "unauthorized"
+          | "forbidden" // signed in, but the role may not (viewer writing)
           | "bad_request"
           | "not_found"
           | "conflict"
@@ -345,6 +346,17 @@ type ApiResponse<T> =
 
 - `rowIndex` = 0-based index from `TransactionsStart`, as used by `splitTransaction`.
 - Auth: compare `apiKey` with `PropertiesService.getScriptProperties().getProperty("API_KEY")` using a constant-time compare. If the property is unset, always return `unauthorized`.
+- **Google sign-in (implemented; README "Google sign-in").** `AUTH_MODE` (`apikey` | `both` | `google`; unset: `apikey` while `API_KEY` exists, else `google`) says which credential the envelope must carry: `apiKey`, or `session` (the token from `oauthClaim`), both in the body only. The API key counts as the owner. Unauthenticated actions (checked for `apiVersion` and `site` only):
+
+  ```ts
+  | { action: "getAuthConfig" } // -> { apiKey: boolean; google: boolean; clientId: string | null }
+  | { action: "oauthCallback"; state: string; code: string; redirectUri: string } // -> {}; parks the code ~5 min under SHA-256(state), single use
+  | { action: "oauthClaim"; state: string; codeVerifier: string; nonce: string; deviceLabel?: string }
+  // -> { session: string; email: string; role: "owner" | "editor" | "viewer" }; not_found while nothing is parked
+  ```
+
+  `oauthClaim` uses up the parked code, exchanges it at `https://oauth2.googleapis.com/token` with `OAUTH_CLIENT_ID`/`OAUTH_CLIENT_SECRET` and the verifier (`UrlFetchApp`), checks the ID token from that response (`iss`, `aud`, `exp`, `email_verified`, `nonce`), and resolves the role from the sheet's sharing (fresh): the account the script runs as is `owner`, the spreadsheet owner and `getEditors()` are `editor`, `getViewers()` are `viewer` only with `AUTH_ALLOW_VIEWERS=true`. `redirectUri` must be `APP_URL` (or listed in `OAUTH_REDIRECT_URIS`). Authenticated `{ action: "signOut" }` deletes the calling session. Sessions are `s1.<id>.<secret>`; Script Properties keep `auth.session.<id>` = `{email, device, created, lastUsed, epoch, hash}` (SHA-256 of the secret), at most 100, pruned at sign-in. A session fails (`unauthorized`, record deleted) after `AUTH_SESSION_IDLE_DAYS` (180) unused, after `AUTH_SESSION_MAX_DAYS` (0 = no cap), when `AUTH_EPOCH` changed (sheet menu "Sign out all devices"), or when the person is no longer shared (lists cached `AUTH_ACL_CACHE_SECONDS`, 600). Viewers may call only `getState`, `getAllTransactions`, `getReceiptRules` and `signOut`; anything else is `forbidden`. `fetchReceiptEmails` returns bodies only to the owner; others get `plainBody: ""`, no `htmlBody`, and `bodiesWithheld: true`.
+
 - Validate every field server-side: the sheet name must be one of `getTransactionSheetInfos()`, `rowIndex` must be within `[0, TransactionsMax)`, `envelope`/`paidWith` must be in the sheet's option lists (or blank) when those lists are available, and `expression`/`costExpression` must parse with the shared parser. Reject free-text (`name`, `itemNote`, `envelope`, `paidWith`) starting with `= + - @` (AGENTS.md §1.4). The prototype edits Name, Cost, Envelope, Paid with, Tax deductible, and Split. It does **not** edit Date, and never writes col 3 (`Current Balance`). Cost edits write `formatSplitCostFormula`-style output (number or `=expr`, tax-wrapped only when `costPreTax`). Cost edits on a split **parent** (a cost formula that subtracts its children's cells) are rejected with `bad_request` ("edit the child rows"). `name` edits on a row in a split group (name contains `|`) are allowed only when the new name still contains `|` and the text before the first `|` (right-trimmed) is unchanged, i.e. only the item note after it changes; any other rename is rejected with `bad_request`, because it could break group matching.
 - Mutations run under `LockService.getScriptLock().tryLock(20000)`. On failure return `busy`. The client retries with backoff.
 - Wrap the handler in try/catch: unexpected errors → `server_error` with the message. Never include stack traces containing sheet data beyond the message.

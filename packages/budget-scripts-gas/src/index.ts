@@ -1,3 +1,4 @@
+import { getAppLink, signOutAllDevices } from "./api/auth-menu";
 import { Budgeting } from "./util/budgeting.util";
 import { withScriptLock } from "./util/lock.util";
 import { Variables } from "./util/variables.util";
@@ -5,6 +6,7 @@ import { Variables } from "./util/variables.util";
 // Web App JSON API (web-plan.md section 4.4) and its one-time setup helper
 export { doGet, doPost } from "./api/router";
 export { setupGenerateApiKey } from "./api/auth";
+export { getAppLink, signOutAllDevices } from "./api/auth-menu";
 export { setupAddOptionalSheetVariables } from "./util/sheet-variables-setup.util";
 export { setupAddOptionalGlobalVariables } from "./util/global-variables-setup.util";
 
@@ -19,6 +21,8 @@ const menuActions = {
   getAndRecordReceiptsAndMark,
   addTransactionSheet,
   addTransactionSheets,
+  getAppLink,
+  signOutAllDevices,
 } satisfies Record<string, () => unknown>;
 
 type MenuActionName = keyof typeof menuActions;
@@ -56,6 +60,9 @@ const menu: {
       name: "Add transaction sheets until up-to-date",
       functionName: "addTransactionSheets",
     },
+    undefined,
+    { name: "Get app link", functionName: "getAppLink" },
+    { name: "Sign out all devices", functionName: "signOutAllDevices" },
   ],
 };
 
@@ -70,6 +77,10 @@ export function onOpen() {
         if (menuEntry) uiMenu.addItem(menuEntry.name, menuEntry.functionName);
         else uiMenu.addSeparator();
       });
+      if (menuName === "Budgeting")
+        uiMenu
+          .addSeparator()
+          .addItem("Rebuild in-sheet menu", "rebuildInSheetMenu");
       uiMenu.addToUi();
     });
   } catch (e) {
@@ -78,45 +89,132 @@ export function onOpen() {
     );
   }
 
-  // Set up in-sheet menu (desktop and mobile)
+  // Set up or update the in-sheet menu (desktop and mobile)
+  const result = syncInSheetMenu();
+  if (result.status === "blocked") Logger.log(result.message);
+}
+
+/** Name shown for a separator row of the in-sheet menu */
+const MENU_SEPARATOR = "-------";
+/** Rows below the menu read to find the leftover rows of an older, longer menu */
+const MENU_LEFTOVER_SCAN_ROWS = 20;
+
+/** Rows of the in-sheet menu: a header row per menu, then one row per entry */
+function inSheetMenuRows(): { header?: string; name: string }[] {
+  return Object.entries(menu).flatMap(([menuName, menuEntries]) => [
+    { header: menuName, name: "" },
+    ...menuEntries.map((menuEntry) => ({
+      name: menuEntry ? menuEntry.name : MENU_SEPARATOR,
+    })),
+  ]);
+}
+
+const isCheckboxValue = (v: unknown) =>
+  typeof v === "boolean" || v === "TRUE" || v === "FALSE";
+
+/**
+ * Writes the in-sheet menu (at the `Menu` variable) or brings it up to date with `menu`, so
+ * existing sheets get new entries. One batched read of the menu block; writes (batched) only when
+ * it differs. Touches only the menu block: the header and entry rows (checkbox, name and result
+ * columns) plus the leftover entry rows of an older, longer menu, which are cleared. Results next
+ * to entries that did not change are kept. If a cell the menu needs holds anything else (e.g. a
+ * note typed below the old menu) nothing is written. A first cell holding something other than the
+ * menu header means the menu is not there: left alone, as before.
+ */
+function syncInSheetMenu(): {
+  status: "unchanged" | "written" | "blocked" | "not-menu";
+  message: string;
+} {
   const menuRange = SpreadsheetApp.getActiveSheet().getRange(
     Variables.getVariables().Menu,
   );
-  if (!menuRange.getValue()) {
-    // Assume menu is not filled in and fill it in
-    const menuSheet = menuRange.getSheet();
-    let nextRow = menuRange.getRow();
-    const menuColumnBase = menuRange.getColumn();
-    const menuNameStyle = SpreadsheetApp.newTextStyle().setBold(true).build();
-    Object.entries(menu).forEach(([menuName, menuEntries]) => {
-      // Set up the header for this menu section
-      const menuNameRange = menuSheet.getRange(nextRow, menuColumnBase);
-      menuNameRange.setValue(menuName);
-      menuNameRange.setTextStyle(menuNameStyle);
-      nextRow += 1;
-      // Set up checkboxes for this menu section
-      const menuCheckboxesRange = menuSheet.getRange(
-        nextRow,
-        menuColumnBase,
-        menuEntries.length,
-        1,
-      );
-      menuCheckboxesRange.insertCheckboxes();
-      // Set up menu entry names
-      const menuNamesRange = menuSheet.getRange(
-        nextRow,
-        menuColumnBase + 1,
-        menuEntries.length,
-        1,
-      );
-      menuNamesRange.setValues(
-        menuEntries.map((menuEntry) => [
-          menuEntry ? menuEntry.name : "-------",
-        ]),
-      );
-      nextRow += menuEntries.length;
-    });
+  const sheet = menuRange.getSheet();
+  const top = menuRange.getRow();
+  const left = menuRange.getColumn();
+  const rows = inSheetMenuRows();
+  const values = sheet
+    .getRange(top, left, rows.length + MENU_LEFTOVER_SCAN_ROWS, 3)
+    .getValues();
+
+  if (values[0][0] !== "" && values[0][0] !== rows[0].header)
+    return {
+      status: "not-menu",
+      message: `The Menu cell holds something other than "${rows[0].header}", so the in-sheet menu was left alone.`,
+    };
+
+  // The old block: header rows and checkbox rows with a name, from the top down
+  const headers = new Set(rows.flatMap((row) => row.header ?? []));
+  let oldLength = 0;
+  while (oldLength < values.length) {
+    const [a, b] = values[oldLength];
+    const isHeader = typeof a === "string" && headers.has(a) && b === "";
+    const isEntry = isCheckboxValue(a) && typeof b === "string" && b !== "";
+    if (!isHeader && !isEntry) break;
+    oldLength += 1;
   }
+
+  const upToDate =
+    oldLength === rows.length &&
+    rows.every((row, i) =>
+      row.header !== undefined
+        ? values[i][0] === row.header
+        : values[i][1] === row.name,
+    );
+  if (upToDate)
+    return {
+      status: "unchanged",
+      message: "In-sheet menu is already up to date.",
+    };
+
+  // Rows the new menu needs beyond the old block must be empty
+  for (let i = oldLength; i < rows.length; i++)
+    if (values[i].some((v) => v !== ""))
+      return {
+        status: "blocked",
+        message:
+          "The in-sheet menu is out of date, but cells below it are in use. To get the new menu entries, clear the menu cells (from the Menu cell down, three columns wide) and reopen the sheet, or move what is below the menu.",
+      };
+
+  const height = Math.max(oldLength, rows.length);
+  const block = values.slice(0, height).map((oldRow, i) => {
+    const row = rows[i];
+    // Leftover row of an old, longer menu
+    if (!row) return ["", "", ""];
+    const same =
+      i < oldLength &&
+      (row.header !== undefined
+        ? oldRow[0] === row.header
+        : isCheckboxValue(oldRow[0]) && oldRow[1] === row.name);
+    const result = same ? oldRow[2] : "";
+    return row.header !== undefined
+      ? [row.header, "", result]
+      : [false, row.name, result];
+  });
+
+  sheet.getRange(top, left, height, 1).removeCheckboxes();
+  sheet.getRange(top, left, height, 3).setValues(block);
+  const headerStyle = SpreadsheetApp.newTextStyle().setBold(true).build();
+  let r = 0;
+  Object.values(menu).forEach((menuEntries) => {
+    sheet.getRange(top + r, left).setTextStyle(headerStyle);
+    sheet.getRange(top + r + 1, left, menuEntries.length, 1).insertCheckboxes();
+    r += 1 + menuEntries.length;
+  });
+  return { status: "written", message: "In-sheet menu rebuilt." };
+}
+
+/**
+ * Menu bar "Rebuild in-sheet menu": the manual fallback for `onOpen`'s automatic update. Shows and
+ * returns what it did
+ */
+export function rebuildInSheetMenu(): string {
+  const { message } = syncInSheetMenu();
+  try {
+    SpreadsheetApp.getUi().alert(message);
+  } catch (e) {
+    Logger.log(`${message} (no UI: ${e})`);
+  }
+  return message;
 }
 
 /** onEdit trigger to be installed to run with user's permissions */

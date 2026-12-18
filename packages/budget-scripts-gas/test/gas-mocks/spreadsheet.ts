@@ -220,6 +220,13 @@ export class MockRange {
     this.sheet.textStyles.push({ range: this, style });
     return this;
   }
+  /** Like the real API: also clears cells holding a checkbox value */
+  removeCheckboxes() {
+    this.map((cell) => {
+      if (typeof cell.value === "boolean") cell.value = "";
+    });
+    return this;
+  }
   insertCheckboxes() {
     this.map((cell) => {
       // Checkboxes start unchecked (FALSE)
@@ -386,8 +393,16 @@ export class MockSheet {
   }
 }
 
+/** A GAS `User` with only `getEmail` */
+const mockUser = (email: string) => ({ getEmail: () => email });
+
 export class MockSpreadsheet {
   sheets: MockSheet[] = [];
+  /** Sharing, for `getOwner`/`getEditors`/`getViewers` (null owner: a shared drive) */
+  owner: string | null = "owner@example.com";
+  editors: string[] = ["owner@example.com"];
+  /** Viewers and commenters */
+  viewers: string[] = [];
   /** Evaluate arithmetic formulas on read (off by default: tests pin the stored formula text) */
   evaluateFormulas = false;
   activeSheet: MockSheet | undefined;
@@ -411,6 +426,18 @@ export class MockSpreadsheet {
   }
   getActiveSheet(): any {
     return this.activeSheet!;
+  }
+  getOwner() {
+    gasCalls.record("Spreadsheet.getOwner");
+    return this.owner === null ? null : mockUser(this.owner);
+  }
+  getEditors() {
+    gasCalls.record("Spreadsheet.getEditors");
+    return this.editors.map(mockUser);
+  }
+  getViewers() {
+    gasCalls.record("Spreadsheet.getViewers");
+    return this.viewers.map(mockUser);
   }
   /** Test helper: `dumpCells()` of every sheet, keyed by sheet name */
   dumpSheets(): Record<string, Record<string, Partial<Cell>>> {
@@ -465,6 +492,10 @@ export class MockUi {
   }
   alert(message: string) {
     this.alerts.push(message);
+  }
+  dialogs: { html: string; title: string }[] = [];
+  showModalDialog(output: { getContent(): string }, title: string) {
+    this.dialogs.push({ html: output.getContent(), title });
   }
 }
 

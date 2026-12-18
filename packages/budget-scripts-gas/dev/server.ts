@@ -8,7 +8,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { DemoBackend } from "./backend.ts";
+import { DEMO_ACCOUNTS, DemoBackend } from "./backend.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -80,6 +80,37 @@ async function handle(
     switch (`${method} ${route}`) {
       case "GET health":
         return json({ ok: true });
+      case "GET oauth/authorize":
+        return send(
+          res,
+          200,
+          fakeAccountPicker(url),
+          "text/html; charset=utf-8",
+        );
+      case "GET oauth/approve": {
+        const p = url.searchParams;
+        const redirectUri = p.get("redirect_uri") ?? "";
+        if (p.get("deny")) {
+          const back = new URL(redirectUri);
+          back.searchParams.set("error", "access_denied");
+          back.searchParams.set("state", p.get("state") ?? "");
+          res.writeHead(302, { Location: back.toString() });
+          res.end();
+          return;
+        }
+        const location = backend.approveAuthorization({
+          email: p.get("email") ?? "",
+          clientId: p.get("client_id") ?? "",
+          redirectUri,
+          state: p.get("state") ?? "",
+          nonce: p.get("nonce") ?? "",
+          codeChallenge: p.get("code_challenge") ?? "",
+          codeChallengeMethod: p.get("code_challenge_method") ?? "",
+        });
+        res.writeHead(302, { Location: location });
+        res.end();
+        return;
+      }
       case "POST reset":
         backend.reset();
         return json({ ok: true });
@@ -116,4 +147,37 @@ async function handle(
   }
 
   send(res, 404, JSON.stringify({ error: "Not found" }));
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+
+/** The fake Google account picker: one link per demo account, plus a stranger and Cancel */
+function fakeAccountPicker(url: URL): string {
+  const approve = (extra: Record<string, string>) => {
+    const target = new URL("/__debug/oauth/approve", url);
+    url.searchParams.forEach((value, key) =>
+      target.searchParams.set(key, value),
+    );
+    for (const [key, value] of Object.entries(extra))
+      target.searchParams.set(key, value);
+    return escapeHtml(`${target.pathname}${target.search}`);
+  };
+  const accounts = [...Object.values(DEMO_ACCOUNTS), "stranger@example.com"];
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Fake Google sign-in (demo)</title></head>
+<body style="font-family:sans-serif"><h1>Fake Google sign-in (demo only)</h1>
+<p>Scope: ${escapeHtml(url.searchParams.get("scope") ?? "")}</p>
+<ul>${accounts
+    .map(
+      (email) =>
+        `<li><a href="${approve({ email })}">Continue as ${escapeHtml(email)}</a></li>`,
+    )
+    .join("")}</ul>
+<p><a href="${approve({ deny: "1" })}">Cancel</a></p></body></html>`;
 }

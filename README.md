@@ -104,7 +104,50 @@ pnpm --filter @budget/web run build     # tsc + vite build -> packages/budget-we
 pnpm --filter @budget/web run preview   # serve the production build
 ```
 
-The web app asks for the Apps Script web app URL and API key in its Settings dialog and stores them encrypted on the device; nothing secret is in the bundle. `pnpm install` (and `build`) generate `packages/budget-web/public/licenses.html` (open source licenses, gitignored). Publishing is done by CI from the deploy branches; see [Release process](#release-process).
+The web app asks for the Apps Script web app URL in its Settings dialog, then signs in with Google (see [Google sign-in](#google-sign-in)) or takes the API key, and stores the session or key encrypted on the device; nothing secret is in the bundle. `pnpm install` (and `build`) generate `packages/budget-web/public/licenses.html` (open source licenses, gitignored). Publishing is done by CI from the deploy branches; see [Release process](#release-process).
+
+### Google sign-in
+
+Each person signs in to the web app with their own Google account instead of sharing the API key. The app sends the whole window to Google (OAuth 2.0 authorization code with PKCE S256, `state` and `nonce`, scopes `openid email`; no Google script runs in the page). Google sends the browser back to the app's root with a one-time code. The app hands the code to the sheet's Apps Script (`oauthCallback`), which keeps it for about 5 minutes, and the app then claims it with its PKCE verifier (`oauthClaim`). Only the claim exchanges the code at Google (from Apps Script, with the client secret), checks the ID token (`aud`, `iss`, `exp`, `email_verified`, `nonce`) and the sheet's sharing, and returns a session token. The app stores the session only in its encrypted vault. If an installed iPhone app's redirect opens in Safari instead of the app, Safari asks before handing the code over and says "Sign-in finished — return to the Budget app"; the app then finishes by itself (or with **Finish sign-in**). A stolen code is useless without the verifier, which never leaves the app.
+
+- **Who may sign in:** the spreadsheet's owner and everyone it is shared with individually as an editor. Viewers and commenters may sign in read-only only when `AUTH_ALLOW_VIEWERS` is `true`. "Anyone with the link" and Google Groups do not count. The sharing lists are cached about 10 minutes, so removing someone cuts them off within that time; sign-in always checks the current sharing.
+- **Roles:** the owner (the Google account the script runs as, whose Gmail is read) can do everything and is the only one who sees email bodies in Customize variables. Editors can do everything else, including importing receipts; their email preview shows senders and subjects only. Viewers can only read.
+- **Sessions** last until unused for `AUTH_SESSION_IDLE_DAYS` (default 180) days, sliding on every use. Settings → **Sign out this device** ends one session. The sheet menu **Budgeting → Sign out all devices** ends every session (it bumps `AUTH_EPOCH`). The session store keeps at most 100 sessions in Script Properties (only hashes of the tokens).
+- **App link:** the sheet menu **Budgeting → Get app link** shows (and writes next to the in-sheet menu item) a link to the app with this sheet's `/exec` URL in the `#gas=` fragment. Open it on a phone and the URL is filled in for you; the app removes it from the address bar.
+
+**Google Cloud setup (once, for both sites):**
+
+1. <https://console.cloud.google.com/> → create a project (e.g. "budget-web-auth"). The Apps Script projects don't need to move into it.
+2. **Google Auth Platform → Branding:** app name, support email, authorized domain `tjcouch1.github.io`.
+3. **Audience:** External. "Testing" with each family member added as a test user works, or publish it ("In production"; `openid email` needs no verification).
+4. **Data access:** only `openid` and `.../auth/userinfo.email`.
+5. **Clients → Create client → Web application.** Authorized redirect URIs, exactly (with the trailing `/`): `https://tjcouch1.github.io/gas-budget-scripts/` (prod) and `https://tjcouch1.github.io/gas-budget-scripts/test/` (test site). Add `http://localhost:5173/` only if you sign in against a real sheet from the dev server. No JavaScript origins are needed. Copy the client ID and secret.
+
+**Script Properties per sheet** (Extensions → Apps Script → Project Settings → Script Properties; never commit them):
+
+| Property                 | Value                                                                                                                                                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OAUTH_CLIENT_ID`        | the client ID from step 5                                                                                                                                                                                                               |
+| `OAUTH_CLIENT_SECRET`    | the client secret from step 5                                                                                                                                                                                                           |
+| `APP_URL`                | this sheet's site: `https://tjcouch1.github.io/gas-budget-scripts/` on the real sheet, `https://tjcouch1.github.io/gas-budget-scripts/test/` on the test sheet. It is the redirect URI the sheet accepts and the base of "Get app link" |
+| `AUTH_MODE`              | `apikey`, `both` or `google` (see rollout). Unset: `apikey` while `API_KEY` exists, else `google`                                                                                                                                       |
+| `AUTH_ALLOW_VIEWERS`     | optional, `true` lets viewers/commenters sign in read-only                                                                                                                                                                              |
+| `AUTH_SESSION_IDLE_DAYS` | optional, default `180`                                                                                                                                                                                                                 |
+| `AUTH_SESSION_MAX_DAYS`  | optional absolute cap from sign-in, default `0` (none)                                                                                                                                                                                  |
+| `AUTH_ACL_CACHE_SECONDS` | optional, default `600`                                                                                                                                                                                                                 |
+| `OAUTH_REDIRECT_URIS`    | optional extra redirect URIs, comma-separated (e.g. `http://localhost:5173/`)                                                                                                                                                           |
+| `WEB_APP_URL`            | optional `/exec` URL for "Get app link" if it can't find the deployment URL itself                                                                                                                                                      |
+
+`AUTH_EPOCH` and the `auth.session.*` entries are written by the script; leave them alone (delete `auth.session.*` entries only to revoke).
+
+**Rollout (per sheet, test sheet first):**
+
+1. Deploy this version (CI or `pnpm run push` + a new deployment version) with `AUTH_MODE` unset: the API key keeps working exactly as before.
+2. In the Apps Script editor run any function once (e.g. `logVariables`) to approve the new permissions (calling Google's token endpoint, showing dialogs).
+3. Set `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` and `APP_URL`. Share the sheet individually (Editor) with each person who uses the app.
+4. Set `AUTH_MODE` = `both`. On each device open Settings → **Sign in with Google** (or use **Get app link**).
+5. When every device is signed in, set `AUTH_MODE` = `google` and delete `API_KEY`. Rollback at any time: set `AUTH_MODE` back to `both` or `apikey`.
+6. Reopen the sheet so the in-sheet menu picks up the new entries (it updates itself; **Budgeting → Rebuild in-sheet menu** does it on demand and says what is in the way if cells below the menu are used).
 
 ### Receipt rules and "Customize variables"
 
@@ -124,6 +167,8 @@ Starts the **demo backend** and the Vite dev server together. The backend is the
 2. In Settings paste the web app URL `http://127.0.0.1:8787/macros/s/demo/exec` and the API key `dev-key` (both are printed when the backend starts). Local `http://localhost`/`127.0.0.1` URLs are accepted **only in dev builds** (`import.meta.env.DEV`); production builds accept only `script.google.com` deployment URLs.
 
 State lives in memory; restart the demo to reset it. Limits: the mock evaluates arithmetic and relative (`R[1]C[0]`) cell formulas on read, so costs and Current Balance stay live, but the envelope table (Spent/Remain/...) holds plain numbers and does **not** update when transactions change. Run the backend alone with `pnpm --filter @budget/scripts-gas run dev:server` (`DEMO_PORT` changes the port, default 8787). The server also exposes test-only `/__debug/*` endpoints (see AGENTS.md section 5).
+
+The demo sheet accepts both the API key and Google sign-in (`AUTH_MODE=both`) against a fake Google that exists only in the demo server (`/__debug/oauth/authorize`, an account picker for `owner@example.com`, `editor@example.com`, `viewer@example.com` and an unshared account, plus a fake token endpoint). The production bundle always uses `accounts.google.com`.
 
 ### End-to-end tests
 

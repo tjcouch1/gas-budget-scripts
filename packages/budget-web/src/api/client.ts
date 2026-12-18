@@ -44,7 +44,7 @@ export class ApiError extends Error {
 /** A request without the envelope fields, which the client adds from the vault. */
 export type ApiRequestBody = ApiRequest extends infer R
   ? R extends ApiRequest
-    ? Omit<R, "apiVersion" | "apiKey">
+    ? Omit<R, "apiVersion" | "apiKey" | "session">
     : never
   : never;
 
@@ -55,10 +55,83 @@ export interface ApiResult<T> {
 
 export type CallApi = <T>(request: ApiRequestBody) => Promise<ApiResult<T>>;
 
+/** Calls an action that needs no credentials (Google sign-in) on a given web app URL. */
+export type CallPublicApi = <T>(
+  gasWebAppUrl: string,
+  request: ApiRequestBody,
+) => Promise<ApiResult<T>>;
+
 export interface ApiClientOptions {
   credentials: CredentialSource;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+}
+
+/** POSTs one request body (text/plain JSON, AGENTS.md section 4.4) and parses the answer. */
+async function post<T>(
+  fetchFn: typeof fetch,
+  url: string,
+  body: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<ApiResult<T>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let text: string;
+  try {
+    const response = await fetchFn(url, {
+      method: "POST",
+      // text/plain avoids a CORS preflight, which script.google.com does not answer.
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      // Credentials travel only in the body, never in the URL.
+      body: JSON.stringify({
+        ...body,
+        apiVersion: API_VERSION,
+        // The server refuses the other site's sheet. Prod sends nothing, as older clients did.
+        ...(SITE === "test" ? { site: SITE } : {}),
+      }),
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    text = await response.text();
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new ApiError("timeout", "The request timed out.");
+    }
+    throw new ApiError(
+      "network",
+      error instanceof Error
+        ? `Network error: ${error.message}`
+        : "Network error.",
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+  let parsed: ApiResponse<T>;
+  try {
+    parsed = JSON.parse(text) as ApiResponse<T>;
+  } catch {
+    throw new ApiError(
+      "bad_response",
+      "The server did not return JSON. Check the URL, and that the web app is deployed with access set to Anyone.",
+    );
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    typeof parsed.ok !== "boolean"
+  ) {
+    throw new ApiError("bad_response", "Unexpected response from the server.");
+  }
+  if (!parsed.ok) {
+    throw new ApiError(
+      parsed.error.code,
+      parsed.error.message,
+      parsed.conflict?.current,
+      parsed.issues,
+      parsed.conflict?.rows,
+    );
+  }
+  return { data: parsed.data, warnings: parsed.warnings ?? [] };
 }
 
 export function createApiClient(options: ApiClientOptions): CallApi {
@@ -69,71 +142,44 @@ export function createApiClient(options: ApiClientOptions): CallApi {
     if (!credentials) {
       throw new ApiError(
         "not_configured",
-        "Open Settings and enter the web app URL and API key.",
+        "Open Settings to connect to your budget (sign in with Google or enter the API key).",
       );
     }
     const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let text: string;
+    // A Google session when signed in, else the shared API key
+    const auth = credentials.session
+      ? { session: credentials.session }
+      : { apiKey: credentials.apiKey };
     try {
-      const response = await fetchFn(credentials.gasWebAppUrl, {
-        method: "POST",
-        // text/plain avoids a CORS preflight, which script.google.com does not answer.
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        // The API key travels only in the body, never in the URL.
-        body: JSON.stringify({
-          ...request,
-          apiVersion: API_VERSION,
-          apiKey: credentials.apiKey,
-          // The server refuses the other site's sheet. Prod sends nothing, as older clients did.
-          ...(SITE === "test" ? { site: SITE } : {}),
-        }),
-        redirect: "follow",
-        signal: controller.signal,
-      });
-      text = await response.text();
+      return await post<T>(
+        fetchFn,
+        credentials.gasWebAppUrl,
+        { ...request, ...auth },
+        timeoutMs,
+      );
     } catch (error) {
-      if (controller.signal.aborted) {
-        throw new ApiError("timeout", "The request timed out.");
-      }
-      throw new ApiError(
-        "network",
-        error instanceof Error
-          ? `Network error: ${error.message}`
-          : "Network error.",
-      );
-    } finally {
-      clearTimeout(timer);
+      if (
+        credentials.session &&
+        error instanceof ApiError &&
+        error.code === "unauthorized"
+      )
+        throw new ApiError("unauthorized", `Sign in to sync. ${error.message}`);
+      throw error;
     }
-    let parsed: ApiResponse<T>;
-    try {
-      parsed = JSON.parse(text) as ApiResponse<T>;
-    } catch {
-      throw new ApiError(
-        "bad_response",
-        "The server did not return JSON. Check the URL, and that the web app is deployed with access set to Anyone.",
-      );
-    }
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      typeof parsed.ok !== "boolean"
-    ) {
-      throw new ApiError(
-        "bad_response",
-        "Unexpected response from the server.",
-      );
-    }
-    if (!parsed.ok) {
-      throw new ApiError(
-        parsed.error.code,
-        parsed.error.message,
-        parsed.conflict?.current,
-        parsed.issues,
-        parsed.conflict?.rows,
-      );
-    }
-    return { data: parsed.data, warnings: parsed.warnings ?? [] };
   };
+}
+
+/** Client for the unauthenticated sign-in actions (no credentials are ever added). */
+export function createPublicApiClient(options: {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): CallPublicApi {
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  return (gasWebAppUrl, request) =>
+    post(
+      options.fetchImpl ?? globalThis.fetch.bind(globalThis),
+      gasWebAppUrl,
+      { ...request },
+      timeoutMs,
+    );
 }

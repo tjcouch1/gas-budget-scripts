@@ -58,7 +58,10 @@ export type BudgetSite = "prod" | "test";
 
 interface BaseRequest {
   apiVersion: typeof API_VERSION;
-  apiKey: string;
+  /** The shared API key (`AUTH_MODE` apikey or both). Omitted when signed in with Google. */
+  apiKey?: string;
+  /** The session token from `signIn` (`AUTH_MODE` both or google). Never sent in a URL. */
+  session?: string;
   /** The web site sending the request. Omitted: prod (older clients never send it). */
   site?: BudgetSite;
 }
@@ -217,10 +220,16 @@ export type ApiRequest =
   | SyncReceiptsRequest
   | FetchReceiptEmailsRequest
   | GetReceiptRulesRequest
-  | SaveReceiptRulesRequest;
+  | SaveReceiptRulesRequest
+  | GetAuthConfigRequest
+  | OAuthCallbackRequest
+  | OAuthClaimRequest
+  | SignOutRequest;
 
 export type ApiErrorCode =
   | "unauthorized"
+  /** Signed in, but the role may not do this (e.g. a viewer writing) */
+  | "forbidden"
   | "bad_request"
   | "not_found"
   | "conflict"
@@ -424,6 +433,11 @@ export interface FetchReceiptEmailsResultDto {
   emails: ReceiptEmailDto[];
   /** true when the message or size caps cut the list */
   truncated: boolean;
+  /**
+   * true when the caller is not the owner (the account the script runs as, whose Gmail is read):
+   * every `plainBody` is "" and there is no `htmlBody`. Missing from older servers.
+   */
+  bodiesWithheld?: boolean;
 }
 
 export interface GetReceiptRulesRequest extends BaseRequest {
@@ -454,3 +468,74 @@ export interface SaveReceiptRulesRequest extends BaseRequest {
   expectedRaw?: string;
 }
 // saveReceiptRules response data: ReceiptRulesStateDto (after the write)
+
+// #region Google sign-in (docs: README "Google sign-in")
+
+/**
+ * How the API authenticates (Script Property `AUTH_MODE`): `apikey` (shared key only), `both`
+ * (key or Google session) or `google` (Google session only). Unset: `apikey` when `API_KEY` exists,
+ * else `google`.
+ */
+export type AuthMode = "apikey" | "both" | "google";
+
+/** A signed-in person's access: `owner` is the account the script runs as. */
+export type AuthRole = "owner" | "editor" | "viewer";
+
+/** Unauthenticated: which sign-in methods this sheet accepts. */
+export interface GetAuthConfigRequest extends BaseRequest {
+  action: "getAuthConfig";
+}
+
+/** `getAuthConfig` response data. */
+export interface AuthConfigDto {
+  /** The API key is accepted (`AUTH_MODE` apikey or both). */
+  apiKey: boolean;
+  /** Google sign-in is accepted and configured (`AUTH_MODE` both or google + OAUTH_CLIENT_ID). */
+  google: boolean;
+  /** The OAuth client ID for the authorization request. Null when Google sign-in is off. */
+  clientId: string | null;
+}
+
+/**
+ * Unauthenticated, step 1 of 2 of finishing Google sign-in: the page Google redirected to hands
+ * over the one-time `code`. The server only parks it (single use, about 5 minutes) under a hash of
+ * `state`; it does not exchange it. This works from any browser context, also one without the
+ * PKCE verifier (an installed iOS app whose redirect opened in Safari). Response data: `{}`.
+ */
+export interface OAuthCallbackRequest extends BaseRequest {
+  action: "oauthCallback";
+  state: string;
+  code: string;
+  /** Must equal the redirect URI of the authorization request (the app's root URL). */
+  redirectUri: string;
+}
+
+/**
+ * Unauthenticated, step 2 of 2: the context that started sign-in (it holds the PKCE verifier)
+ * claims the parked code. The server exchanges it at Google's token endpoint with the verifier,
+ * checks the ID token and the sharing, and issues a session. A code is claimed at most once.
+ * Response data: `SignInResultDto`; `not_found` while nothing is parked under `state`.
+ */
+export interface OAuthClaimRequest extends BaseRequest {
+  action: "oauthClaim";
+  state: string;
+  codeVerifier: string;
+  /** The nonce sent in the authorization request; must match the ID token's. */
+  nonce: string;
+  /** A short label for this device (optional, max 60 characters). */
+  deviceLabel?: string;
+}
+
+export interface SignInResultDto {
+  /** The session token. Keep it secret (the app stores it only in the encrypted vault). */
+  session: string;
+  email: string;
+  role: AuthRole;
+}
+
+/** Deletes the calling session on the server (needs `session`). Response data: `{}`. */
+export interface SignOutRequest extends BaseRequest {
+  action: "signOut";
+}
+
+// #endregion

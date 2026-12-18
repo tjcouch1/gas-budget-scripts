@@ -1,6 +1,8 @@
+import type { AuthConfigDto } from "@budget/shared";
 import { buildFeedbackUrl } from "../lib/feedback.ts";
 import { useEffect, useRef, useState } from "react";
-import type { Services } from "../services.ts";
+import { validateGasUrl } from "../crypto/credential-vault.ts";
+import type { Account, Services } from "../services.ts";
 import {
   useEnvelopeChipValues,
   useInlineEnvelopeChips,
@@ -14,8 +16,10 @@ const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, "");
 type Message = { kind: "ok" | "error"; text: string } | null;
 
 /**
- * Connection settings. The saved key is never shown or pre-filled: the inputs
- * start empty and plaintext only lives in this form while it is being typed.
+ * Connection settings. The saved key or session is never shown or pre-filled: the inputs
+ * start empty and plaintext only lives in this form while it is being typed. "Sign in with
+ * Google" appears when the budget's script accepts it (`getAuthConfig`); the API key field is
+ * hidden when it accepts only Google.
  */
 export function SettingsDialog({
   services,
@@ -23,6 +27,7 @@ export function SettingsDialog({
   onOpenVariables,
   onChanged,
   autoCloseOnConnect = false,
+  initialUrl,
 }: {
   services: Services;
   onClose: () => void;
@@ -32,12 +37,14 @@ export function SettingsDialog({
   onChanged: () => void | Promise<boolean>;
   /** Close the dialog ~2 seconds after a save that connects successfully. */
   autoCloseOnConnect?: boolean;
+  /** Web app URL from an app link (`#gas=`), pre-filled. */
+  initialUrl?: string;
 }) {
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
   useEffect(() => () => clearTimeout(closeTimer.current), []);
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl ?? "");
   const [apiKey, setApiKey] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,9 +54,33 @@ export function SettingsDialog({
   // Number of unsynced changes that switching sheets would discard (awaiting a second click).
   const [discardCount, setDiscardCount] = useState<number | null>(null);
 
+  const [account, setAccount] = useState<Account | null>(null);
+  // Sign-in methods of the typed URL's budget (or the saved one's); null while unknown
+  const [authConfig, setAuthConfig] = useState<AuthConfigDto | null>(null);
+
   useEffect(() => {
     void services.vault.hasCredentials().then(setSaved);
-  }, [services.vault]);
+    void services.getAccount().then(setAccount);
+  }, [services]);
+
+  const typedUrl = validateGasUrl(url) ? url.trim() : null;
+  useEffect(() => {
+    let cancelled = false;
+    setAuthConfig(null);
+    if (!typedUrl && !saved) return;
+    services
+      .getAuthConfig(typedUrl ?? undefined)
+      .then((config) => {
+        if (!cancelled) setAuthConfig(config);
+      })
+      .catch(() => {
+        // Unknown (offline, older server): show the API key form as before
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [services, typedUrl, saved]);
+  const showApiKey = authConfig === null || authConfig.apiKey;
 
   const candidate = { gasWebAppUrl: url, apiKey };
 
@@ -69,32 +100,72 @@ export function SettingsDialog({
     }
   }
 
+  /**
+   * Switching to another sheet: cached rows, queued edits and conflicts belong to the old one.
+   * Returns false when the person must confirm discarding unsynced changes first.
+   */
+  async function confirmSwitch(newUrl: string): Promise<boolean> {
+    // Plaintext only lives in this function scope.
+    const previous = await services.vault.load().catch(() => null);
+    if (
+      previous &&
+      normalizeUrl(previous.gasWebAppUrl) !== normalizeUrl(newUrl)
+    ) {
+      const snap = services.engine.getSnapshot();
+      const unsynced = snap.queue.length + snap.conflicts.length;
+      if (unsynced > 0 && discardCount === null) {
+        setDiscardCount(unsynced);
+        return false;
+      }
+      await services.clearLocalData();
+    }
+    setDiscardCount(null);
+    return true;
+  }
+
+  async function signInWithGoogle() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const target =
+        typedUrl ??
+        (await services.vault.load().catch(() => null))?.gasWebAppUrl;
+      if (!target) throw new Error("Enter the web app URL first.");
+      if (!(await confirmSwitch(target))) return;
+      // Leaves the app: Google's page, then back to the app root
+      services.navigate(await services.signIn.start(target));
+    } catch (e) {
+      setMessage({ kind: "error", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    setBusy(true);
+    try {
+      await services.signOut();
+      setAccount(null);
+      setSaved(false);
+      setMessage({ kind: "ok", text: "Signed out on this device." });
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function save() {
     setBusy(true);
     setMessage(null);
     try {
-      // Plaintext only lives in this function scope.
-      const previous = await services.vault.load().catch(() => null);
-      if (
-        previous &&
-        normalizeUrl(previous.gasWebAppUrl) !== normalizeUrl(url)
-      ) {
-        // Cached rows, queued edits and conflicts belong to the old sheet.
-        const snap = services.engine.getSnapshot();
-        const unsynced = snap.queue.length + snap.conflicts.length;
-        if (unsynced > 0 && discardCount === null) {
-          setDiscardCount(unsynced);
-          return;
-        }
-        await services.clearLocalData();
-      }
-      setDiscardCount(null);
+      if (!(await confirmSwitch(url))) return;
       await services.vault.save(candidate);
       // Ask the browser not to evict our storage (important on iOS Safari).
       if (services.vault.persistent) void navigator.storage?.persist?.();
       setUrl("");
       setApiKey("");
       setSaved(true);
+      setAccount({ method: "apiKey" });
       setMessage({
         kind: "ok",
         text: services.vault.persistent
@@ -119,6 +190,7 @@ export function SettingsDialog({
     await services.vault.forget();
     setDiscardCount(null);
     setSaved(false);
+    setAccount(null);
     setMessage({
       kind: "ok",
       text: services.vault.persistent
@@ -157,12 +229,23 @@ export function SettingsDialog({
             </p>
           </div>
         )}
+        {account?.method === "google" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 p-3 text-sm dark:bg-slate-800">
+            <span>
+              Signed in as {account.email ?? "a Google account"}
+              {account.role ? ` (${account.role})` : ""}
+            </span>
+            <Button onClick={() => void signOut()} disabled={busy}>
+              Sign out this device
+            </Button>
+          </div>
+        )}
         <p className="text-sm text-slate-600 dark:text-slate-400">
           {saved
             ? services.vault.persistent
               ? "Credentials are saved on this device. Enter new values to replace them."
               : "Credentials are held in memory for this session. Enter new values to replace them."
-            : "Enter the web app URL and API key from your Apps Script deployment."}
+            : "Enter the web app URL from your Apps Script deployment, then sign in with Google (or enter the API key)."}
         </p>
         <label className="block text-sm font-medium">
           Web app URL
@@ -179,18 +262,31 @@ export function SettingsDialog({
             }}
           />
         </label>
-        <label className="block text-sm font-medium">
-          API key
-          <input
-            className={`${inputClass} mt-1`}
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={saved ? "•••••••• (saved)" : ""}
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-          />
-        </label>
+        {authConfig?.google && (
+          <div>
+            <Button
+              variant="primary"
+              onClick={() => void signInWithGoogle()}
+              disabled={busy}
+            >
+              Sign in with Google
+            </Button>
+          </div>
+        )}
+        {showApiKey && (
+          <label className="block text-sm font-medium">
+            API key
+            <input
+              className={`${inputClass} mt-1`}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={saved ? "•••••••• (saved)" : ""}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+          </label>
+        )}
         {discardCount !== null && (
           <p role="alert" className="text-sm text-red-600">
             {discardCount} unsynced change{discardCount === 1 ? "" : "s"} from
@@ -205,17 +301,19 @@ export function SettingsDialog({
             {message.text}
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" type="submit" disabled={busy}>
-            {discardCount !== null ? "Discard and switch" : "Save"}
-          </Button>
-          <Button
-            onClick={() => void test()}
-            disabled={busy || !url || !apiKey}
-          >
-            Test connection
-          </Button>
-        </div>
+        {showApiKey && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" type="submit" disabled={busy}>
+              {discardCount !== null ? "Discard and switch" : "Save"}
+            </Button>
+            <Button
+              onClick={() => void test()}
+              disabled={busy || !url || !apiKey}
+            >
+              Test connection
+            </Button>
+          </div>
+        )}
       </form>
       <label className="flex items-start gap-2 text-sm">
         <input

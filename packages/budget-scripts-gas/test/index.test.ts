@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addTransactionSheet,
   addVariablesSheet,
   getEnv,
   AnySheet,
+  MockRange,
 } from "./gas-mocks";
 
 const load = () => import("../src/index");
@@ -52,6 +54,11 @@ describe("onOpen", () => {
         name: "Add transaction sheets until up-to-date",
         functionName: "addTransactionSheets",
       },
+      "separator",
+      { name: "Get app link", functionName: "getAppLink" },
+      { name: "Sign out all devices", functionName: "signOutAllDevices" },
+      "separator",
+      { name: "Rebuild in-sheet menu", functionName: "rebuildInSheetMenu" },
     ]);
   });
 
@@ -325,5 +332,203 @@ describe("script lock for existing entry points", () => {
       "release",
     ]);
     expect(env.LockService.scriptLock.held).toBe(false);
+  });
+});
+
+/** The names of the in-sheet menu as onOpen wrote it before "Get app link" existed */
+const OLD_MENU_NAMES = [
+  "Import 50 receipts (no mark)",
+  "Import all receipts (no mark)",
+  "-------",
+  "Import 25 receipts and mark",
+  "Import all receipts and mark",
+  "-------",
+  "Add one transaction sheet if needed",
+  "Add transaction sheets until up-to-date",
+];
+const NEW_MENU_NAMES = [
+  ...OLD_MENU_NAMES,
+  "-------",
+  "Get app link",
+  "Sign out all devices",
+];
+
+describe("in-sheet menu stays in sync with the menu definition", () => {
+  /** Lays out a menu block like onOpen writes it, with an earlier result in C2 */
+  function seedMenu(names: string[]) {
+    main.seed("A1", [["Budgeting"]]);
+    main.seed(
+      "A2",
+      names.map(() => [false]),
+    );
+    main.seed(
+      "B2",
+      names.map((name) => [name]),
+    );
+    main.seed("C2", [["{}"]]);
+  }
+  const names = () =>
+    main
+      .getRange("B2:B12")
+      .getValues()
+      .map(([v]: unknown[]) => v);
+
+  /** Spies on every write method of the mock ranges */
+  function spyWrites() {
+    return [
+      "setValues",
+      "setValue",
+      "insertCheckboxes",
+      "removeCheckboxes",
+      "setTextStyle",
+      "clearContent",
+    ].map((method) => vi.spyOn(MockRange.prototype as any, method));
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("a new sheet gets every entry, a bold header and checkboxes", async () => {
+    const { onOpen } = await load();
+    onOpen();
+    expect(names()).toEqual(NEW_MENU_NAMES);
+    expect(main.getRange("A2:A12").getValues()).toEqual(
+      Array(11).fill([false]),
+    );
+    expect(main.textStyles.map((t: any) => t.style)).toEqual([{ bold: true }]);
+  });
+
+  it("extends an old, shorter menu in place, keeping earlier results and everything outside it", async () => {
+    seedMenu(OLD_MENU_NAMES);
+    main.seed("D2", [["my note"]]);
+    main.seed("A14", [["below"]]);
+    const { onOpen } = await load();
+    onOpen();
+    expect(main.getRange("A1").getValue()).toBe("Budgeting");
+    expect(names()).toEqual(NEW_MENU_NAMES);
+    expect(main.getRange("A2:A12").getValues()).toEqual(
+      Array(11).fill([false]),
+    );
+    expect(main.getRange("C2").getValue()).toBe("{}");
+    expect(main.getRange("D2").getValue()).toBe("my note");
+    expect(main.getRange("A13:C14").getValues()).toEqual([
+      ["", "", ""],
+      ["below", "", ""],
+    ]);
+  });
+
+  it("clears the leftover rows of an old, longer menu, only inside its block", async () => {
+    seedMenu([...NEW_MENU_NAMES, "Removed item", "Another removed item"]);
+    main.seed("C13", [["old result"]]);
+    main.seed("A15", [["below"]]);
+    main.seed("D13", [["beside"]]);
+    const { onOpen } = await load();
+    onOpen();
+    expect(names()).toEqual(NEW_MENU_NAMES);
+    expect(main.getRange("A13:C14").getValues()).toEqual([
+      ["", "", ""],
+      ["", "", ""],
+    ]);
+    expect(main.getRange("A15").getValue()).toBe("below");
+    expect(main.getRange("D13").getValue()).toBe("beside");
+  });
+
+  it("replaces renamed entries and clears their stale results", async () => {
+    const renamed = [...NEW_MENU_NAMES];
+    renamed[9] = "Web app link (old name)";
+    seedMenu(renamed);
+    main.seed("C11", [["stale"]]);
+    const { onOpen } = await load();
+    onOpen();
+    expect(names()).toEqual(NEW_MENU_NAMES);
+    expect(main.getRange("C11").getValue()).toBe("");
+    expect(main.getRange("C2").getValue()).toBe("{}");
+  });
+
+  it("reads the menu block once and writes nothing when it is up to date", async () => {
+    const { onOpen } = await load();
+    onOpen();
+    main.seed("C11", [["https://app.example.com/#gas=x"]]);
+    const reads = vi.spyOn(MockRange.prototype as any, "getValues");
+    const writes = spyWrites();
+    onOpen();
+    for (const spy of writes) expect(spy).not.toHaveBeenCalled();
+    const menuReads = reads.mock.instances.filter(
+      (range: any) => range.getSheet() === main,
+    );
+    expect(menuReads).toHaveLength(1);
+    expect(main.getRange("C11").getValue()).toBe(
+      "https://app.example.com/#gas=x",
+    );
+  });
+
+  it("writes an out-of-date menu in one batch", async () => {
+    seedMenu(OLD_MENU_NAMES);
+    const { onOpen } = await load();
+    const [setValues] = spyWrites();
+    onOpen();
+    expect(
+      setValues.mock.instances.filter((r: any) => r.getSheet() === main),
+    ).toHaveLength(1);
+  });
+
+  it("does not touch the block when a cell it would need holds something else", async () => {
+    const env = getEnv();
+    seedMenu(OLD_MENU_NAMES);
+    main.seed("B11", [["Groceries list"]]);
+    const before = main.getRange("A1:C14").getValues();
+    const { onOpen } = await load();
+    onOpen();
+    expect(main.getRange("A1:C14").getValues()).toEqual(before);
+    expect(
+      env.logs.some((l) => String(l).includes("clear the menu cells")),
+    ).toBe(true);
+  });
+
+  it("the desktop item Rebuild in-sheet menu updates the block and reports what it did", async () => {
+    const env = getEnv();
+    seedMenu(OLD_MENU_NAMES);
+    const { rebuildInSheetMenu } = await load();
+    expect(rebuildInSheetMenu()).toBe("In-sheet menu rebuilt.");
+    expect(names()).toEqual(NEW_MENU_NAMES);
+    expect(rebuildInSheetMenu()).toBe("In-sheet menu is already up to date.");
+    // Back to the old, shorter menu with a note where the new rows go
+    main.seed("A10", [
+      ["", ""],
+      ["", ""],
+      ["", "x"],
+    ]);
+    expect(rebuildInSheetMenu()).toMatch(/clear the menu cells/);
+    expect(env.SpreadsheetApp.ui.alerts).toHaveLength(3);
+  });
+
+  it("the new rows run Get app link and Sign out all devices and write their result next to the name", async () => {
+    const env = getEnv();
+    seedMenu(OLD_MENU_NAMES);
+    env.SpreadsheetApp.uiAvailable = false; // like the in-sheet menu on a phone
+    env.PropertiesService.scriptProperties.setProperty(
+      "APP_URL",
+      "https://app.example.com/budget/",
+    );
+    env.ScriptApp.serviceUrl = "https://script.google.com/macros/s/abc/exec";
+    const { onOpen, onEditInstalled } = await load();
+    onOpen();
+    const edit = (a1: string) => {
+      main.getRange(a1).setValue(true);
+      onEditInstalled({
+        range: main.getRange(a1),
+      } as unknown as GoogleAppsScript.Events.SheetsOnEdit);
+    };
+    edit("A11");
+    expect(main.getRange("C11").getValue()).toBe(
+      `https://app.example.com/budget/#gas=${encodeURIComponent("https://script.google.com/macros/s/abc/exec")}`,
+    );
+    expect(main.getRange("A11").getValue()).toBe("FALSE");
+    edit("A12");
+    expect(main.getRange("C12").getValue()).toMatch(
+      /^Signed out all devices at \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+    );
+    expect(
+      env.PropertiesService.scriptProperties.getProperty("AUTH_EPOCH"),
+    ).toBe("2");
   });
 });

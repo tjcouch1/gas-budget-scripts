@@ -248,3 +248,96 @@ describe("demo backend", () => {
     );
   });
 });
+
+describe("demo backend Google sign-in (fake Google, dev only)", () => {
+  const verifier = "demo-verifier-0123456789abcdefghijklmnopqrstuvwxyzABCD";
+  const state = "demo-state-0123456789abcdefghijklmnopqrstuvwxyz";
+  const nonce = "demo-nonce-0123456789";
+
+  async function signIn(email: string) {
+    const { backend } = await create();
+    const { pkceChallenge } = await import("./gas-mocks");
+    const config = JSON.parse(
+      backend.post(JSON.stringify({ apiVersion: 1, action: "getAuthConfig" })),
+    );
+    expect(config.data).toMatchObject({ apiKey: true, google: true });
+    const redirectUri = "http://127.0.0.1:5173/";
+    const location = backend.approveAuthorization({
+      email,
+      clientId: config.data.clientId,
+      redirectUri,
+      state,
+      nonce,
+      codeChallenge: pkceChallenge(verifier),
+      codeChallengeMethod: "S256",
+    });
+    const url = new URL(location);
+    expect(url.origin + url.pathname).toBe(redirectUri);
+    expect(url.searchParams.get("state")).toBe(state);
+    const post = (request: Json): Json =>
+      JSON.parse(backend.post(JSON.stringify({ apiVersion: 1, ...request })));
+    expect(
+      post({
+        action: "oauthCallback",
+        state,
+        code: url.searchParams.get("code"),
+        redirectUri,
+      }).ok,
+    ).toBe(true);
+    const claimed = post({
+      action: "oauthClaim",
+      state,
+      codeVerifier: verifier,
+      nonce,
+    });
+    return { backend, post, claimed };
+  }
+
+  it("signs the seeded owner and editor in; only the owner sees email bodies", async () => {
+    const owner = await signIn("owner@example.com");
+    expect(owner.claimed.data.role).toBe("owner");
+    const ownerEmails = owner.post({
+      action: "fetchReceiptEmails",
+      session: owner.claimed.data.session,
+    });
+    expect(ownerEmails.data.bodiesWithheld).toBeUndefined();
+
+    const editor = await signIn("editor@example.com");
+    expect(editor.claimed.data.role).toBe("editor");
+    const editorEmails = editor.post({
+      action: "fetchReceiptEmails",
+      session: editor.claimed.data.session,
+    });
+    expect(editorEmails.data.bodiesWithheld).toBe(true);
+  });
+
+  it("refuses an account the demo sheet is not shared with", async () => {
+    const { claimed } = await signIn("stranger@example.com");
+    expect(claimed.error.code).toBe("unauthorized");
+  });
+
+  it("rejects an authorization for another client or without S256", async () => {
+    const { backend } = await create();
+    const base = {
+      email: "owner@example.com",
+      redirectUri: "http://127.0.0.1:5173/",
+      state,
+      nonce,
+      codeChallenge: "x".repeat(43),
+    };
+    expect(() =>
+      backend.approveAuthorization({
+        ...base,
+        clientId: "other",
+        codeChallengeMethod: "S256",
+      }),
+    ).toThrow(/client/);
+    expect(() =>
+      backend.approveAuthorization({
+        ...base,
+        clientId: "demo-client.apps.googleusercontent.com",
+        codeChallengeMethod: "plain",
+      }),
+    ).toThrow(/S256/);
+  });
+});
