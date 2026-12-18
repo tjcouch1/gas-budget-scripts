@@ -78,7 +78,7 @@ describe("expenses filter settings", () => {
     expect(getExpensesFilterSettings()).toEqual({
       filter: "incomplete",
       search: "",
-      sort: "sheet",
+      sort: "date-desc",
     });
   });
 
@@ -90,7 +90,7 @@ describe("expenses filter settings", () => {
     expect(getExpensesFilterSettings()).toEqual({
       filter: "issues",
       search: "aldi",
-      sort: "sheet",
+      sort: "date-desc",
     });
     const keys = Object.keys(localStorage).filter((k) => k.includes("ilter"));
     expect(keys).toEqual(["budget.expensesFilter"]);
@@ -109,7 +109,7 @@ describe("expenses filter settings", () => {
     expect(getExpensesFilterSettings()).toEqual({
       filter: "incomplete",
       search: "",
-      sort: "sheet",
+      sort: "date-desc",
     });
     setExpensesFilterSettings({ search: "x" });
     expect(
@@ -136,10 +136,10 @@ describe("expenses filter settings", () => {
 describe("expenses sort preference", () => {
   beforeEach(() => localStorage.clear());
 
-  it("defaults to sheet order, also for old stored values without a sort", async () => {
+  it("defaults to date, newest first, also for old stored values without a sort", async () => {
     const { getExpensesFilterSettings, EXPENSES_FILTER_KEY } =
       await import("./preferences.ts");
-    expect(getExpensesFilterSettings().sort).toBe("sheet");
+    expect(getExpensesFilterSettings().sort).toBe("date-desc");
     localStorage.setItem(
       EXPENSES_FILTER_KEY,
       JSON.stringify({ v: 1, filter: "all", search: "x" }),
@@ -147,7 +147,7 @@ describe("expenses sort preference", () => {
     expect(getExpensesFilterSettings()).toEqual({
       filter: "all",
       search: "x",
-      sort: "sheet",
+      sort: "date-desc",
     });
   });
   it("round-trips a sort and ignores an unknown one", async () => {
@@ -162,7 +162,19 @@ describe("expenses sort preference", () => {
       EXPENSES_FILTER_KEY,
       JSON.stringify({ sort: "bogus" }),
     );
+    expect(getExpensesFilterSettings().sort).toBe("date-desc");
+  });
+  it("keeps a stored Sheet order choice", async () => {
+    const {
+      getExpensesFilterSettings,
+      setExpensesFilterSettings,
+      EXPENSES_FILTER_KEY,
+    } = await import("./preferences.ts");
+    setExpensesFilterSettings({ sort: "sheet" });
     expect(getExpensesFilterSettings().sort).toBe("sheet");
+    expect(JSON.parse(localStorage.getItem(EXPENSES_FILTER_KEY)!).sort).toBe(
+      "sheet",
+    );
   });
 });
 

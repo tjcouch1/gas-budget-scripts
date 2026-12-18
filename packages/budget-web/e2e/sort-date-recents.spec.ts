@@ -6,14 +6,23 @@ const names = (page: import("@playwright/test").Page) =>
     .evaluateAll((els) => els.map((e) => (e.textContent ?? "").trim()));
 
 test.describe("expenses sort", () => {
-  test("lists in sheet order, sorts with groups kept together, and remembers the choice", async ({
+  test("lists newest first, keeps Sheet order, sorts with groups kept together, and remembers the choice", async ({
     page,
   }) => {
     await connect(page);
     await page.getByRole("tab", { name: /^All/ }).click();
     const sort = page.getByLabel("Sort");
-    await expect(sort).toHaveValue("sheet");
-    // Sheet order: the Fake Mart split group is first, its children right below it
+    // Default: date, newest first (same-day rows keep sheet order)
+    await expect(sort).toHaveValue("date-desc");
+    const newest = await names(page);
+    expect(newest.slice(0, 3)).toEqual([
+      "Fictional Grocer",
+      "Placeholder Tacos",
+      "Demo Clothing Outlet",
+    ]);
+
+    // Sheet order is still an option: the Fake Mart split group is first, its children right below it
+    await sort.selectOption("sheet");
     const sheetOrder = await names(page);
     expect(sheetOrder.slice(0, 3)).toEqual([
       "Fake Mart |",

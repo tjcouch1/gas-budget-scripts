@@ -192,7 +192,7 @@ export interface ExpensesFilterSettings {
 const DEFAULT_EXPENSES_FILTER: ExpensesFilterSettings = {
   filter: "incomplete",
   search: "",
-  sort: "sheet",
+  sort: "date-desc",
 };
 
 function readStoredFilterObject(): Record<string, unknown> {
@@ -217,7 +217,9 @@ export function getExpensesFilterSettings(): ExpensesFilterSettings {
       typeof stored.search === "string"
         ? stored.search
         : DEFAULT_EXPENSES_FILTER.search,
-    sort: SORTS.find((x) => x.id === stored.sort)?.id ?? "sheet",
+    sort:
+      SORTS.find((x) => x.id === stored.sort)?.id ??
+      DEFAULT_EXPENSES_FILTER.sort,
   };
 }
 

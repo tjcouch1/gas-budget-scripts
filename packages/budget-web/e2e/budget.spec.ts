@@ -366,7 +366,8 @@ test.describe("splitting", () => {
       .fill("Sample Bistro");
     await page.getByRole("button", { name: "Save & close" }).click();
     await expect
-      .poll(async () => (await backend.dump(sheetName))[3].values[COL.name])
+      // Newest first by default: the later "Sample Cafe" (sheet row 16) is listed first
+      .poll(async () => (await backend.dump(sheetName))[16].values[COL.name])
       .toBe("Sample Bistro");
   });
 

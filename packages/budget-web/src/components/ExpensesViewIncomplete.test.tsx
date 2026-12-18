@@ -153,13 +153,35 @@ describe("sorting", () => {
       (el) => el.querySelector(".font-medium")?.textContent,
     );
 
-  it("lists rows in sheet order by default, with a Sort control", async () => {
+  it("lists rows newest first by default, with a Sort control", async () => {
     localStorage.setItem(
       "budget.expensesFilter",
       JSON.stringify({ filter: "all" }),
     );
-    setup(state());
-    expect(names()).toEqual(["banana", "Apple", "Target | a", "Target | b"]);
+    setup(
+      makeState([
+        makeRow(0, { name: "Old", date: "2026-03-01", envelope: "Gas" }),
+        makeRow(1, { name: "New", date: "2026-03-09", envelope: "Gas" }),
+        makeRow(2, { name: "No date", date: "", envelope: "Gas" }),
+        makeRow(3, { name: "Mid", date: "2026-03-05", envelope: "Gas" }),
+      ]),
+    );
+    expect(names()).toEqual(["No date", "New", "Mid", "Old"]);
+    expect(screen.getByLabelText("Sort")).toHaveValue("date-desc");
+  });
+
+  it("keeps sheet order when the user chose it", async () => {
+    localStorage.setItem(
+      "budget.expensesFilter",
+      JSON.stringify({ filter: "all", sort: "sheet" }),
+    );
+    setup(
+      makeState([
+        makeRow(0, { name: "Old", date: "2026-03-01", envelope: "Gas" }),
+        makeRow(1, { name: "New", date: "2026-03-09", envelope: "Gas" }),
+      ]),
+    );
+    expect(names()).toEqual(["Old", "New"]);
     expect(screen.getByLabelText("Sort")).toHaveValue("sheet");
   });
 

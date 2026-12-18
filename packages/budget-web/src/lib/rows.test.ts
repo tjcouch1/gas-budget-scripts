@@ -218,47 +218,60 @@ describe("sortGroups", () => {
     ]);
     expect(order("name-desc")[0]).toBe("Target | milk+Target | toy");
   });
-  it("sorts by date by the parent's date, blanks last either way", () => {
+  it("sorts by date by the parent's date, blanks first either way", () => {
     expect(order("date-asc")).toEqual([
+      "cherry",
       "Target | milk+Target | toy",
       "banana",
       "Apple",
-      "cherry",
     ]);
     expect(order("date-desc")).toEqual([
+      "cherry",
       "Apple",
       "banana",
       "Target | milk+Target | toy",
-      "cherry",
     ]);
   });
-  it("sorts by evaluated cost numerically, no cost last", () => {
+  it("sorts by evaluated cost numerically, no cost first", () => {
     expect(order("cost-asc")).toEqual([
+      "cherry",
       "banana",
       "Apple",
       "Target | milk+Target | toy",
-      "cherry",
     ]);
     expect(order("cost-desc")).toEqual([
+      "cherry",
       "Target | milk+Target | toy",
       "Apple",
       "banana",
-      "cherry",
     ]);
   });
-  it("sorts by envelope, no envelope last", () => {
+  it("sorts by envelope, no envelope first", () => {
     expect(order("envelope-asc")).toEqual([
+      "cherry",
       "Apple",
       "Target | milk+Target | toy",
       "banana",
-      "cherry",
     ]);
     expect(order("envelope-desc")).toEqual([
+      "cherry",
       "banana",
       "Target | milk+Target | toy",
       "Apple",
-      "cherry",
     ]);
+  });
+  it("puts rows without a name first in both directions", () => {
+    const rows = stateRows(
+      makeState([
+        makeRow(0, { name: "Bee" }),
+        makeRow(1, { name: "  " }),
+        makeRow(2, { name: "Ant" }),
+      ]),
+    );
+    const sorted = (sort: SortId) =>
+      sortGroups(groupRows(rows, "all", ""), sort).map((g) => g.rows[0].name);
+    expect(sorted("name-asc")).toEqual(["  ", "Ant", "Bee"]);
+    expect(sorted("name-desc")).toEqual(["  ", "Bee", "Ant"]);
   });
   it("sorts within each pay period, keeping periods in order", () => {
     const mk = (sheetName: string, key: string, name: string): ViewRow => ({

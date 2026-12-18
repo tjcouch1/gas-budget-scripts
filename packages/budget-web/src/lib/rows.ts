@@ -134,7 +134,7 @@ export const SORTS: { id: SortId; label: string }[] = [
 /**
  * Orders groups by their parent row (the group's first row); children stay in sheet order under
  * it. Pay periods keep their order (each one is sorted on its own). Rows lacking the sorted
- * value go last in either direction. Ties keep sheet order.
+ * value go first in either direction (they usually still need filling in). Ties keep sheet order.
  */
 export function sortGroups(groups: RowGroup[], sort: SortId): RowGroup[] {
   if (sort === "sheet") return groups;
@@ -155,7 +155,7 @@ export function sortGroups(groups: RowGroup[], sort: SortId): RowGroup[] {
   const compare = (a: RowGroup, b: RowGroup): number => {
     const x = valueOf(a.rows[0]);
     const y = valueOf(b.rows[0]);
-    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    if (x === null || y === null) return x === y ? 0 : x === null ? -1 : 1;
     return x < y ? -sign : x > y ? sign : 0;
   };
   // Consecutive groups of one pay period form a run, sorted on its own
