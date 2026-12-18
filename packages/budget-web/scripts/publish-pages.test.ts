@@ -22,22 +22,29 @@ const SCRIPT = path
   .join(path.dirname(fileURLToPath(import.meta.url)), "publish-pages.sh")
   .replaceAll("\\", "/");
 
-const GIT_ENV = {
-  ...process.env,
+/**
+ * The environment for git and the script. Git exports GIT_DIR, GIT_INDEX_FILE, ... to its hooks,
+ * and the pre-commit hook runs these tests: inherited, they would aim every git call (and the
+ * script's push to `origin`) at the host repository instead of the throwaway ones. Drop them all.
+ */
+const gitEnv = () => ({
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  ),
   GIT_AUTHOR_NAME: "Test",
   GIT_AUTHOR_EMAIL: "test@example.com",
   GIT_COMMITTER_NAME: "Test",
   GIT_COMMITTER_EMAIL: "test@example.com",
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_TERMINAL_PROMPT: "0",
-};
+});
 
 let root: string;
 const p = (...parts: string[]) =>
   path.join(root, ...parts).replaceAll("\\", "/");
 
 function git(cwd: string, ...args: string[]): string {
-  const r = spawnSync("git", args, { cwd, env: GIT_ENV, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd, env: gitEnv(), encoding: "utf8" });
   if (r.status !== 0)
     throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
   return r.stdout.trim();
@@ -83,7 +90,7 @@ function build(name: string, files: Record<string, string>): string {
 
 function publish(site: string, buildDir: string, pagesDir: string) {
   return spawnSync("bash", [SCRIPT, site, buildDir, pagesDir], {
-    env: { ...GIT_ENV, PUBLISH_RETRY_DELAY: "0", GITHUB_SHA: "abc1234" },
+    env: { ...gitEnv(), PUBLISH_RETRY_DELAY: "0", GITHUB_SHA: "abc1234" },
     encoding: "utf8",
   });
 }
@@ -113,8 +120,8 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-// Each test runs bash and several git processes, which can take over 5 s on Windows under load
-describe("publish-pages.sh", { timeout: 30000 }, () => {
+// Each test spawns many git processes, which is slow on Windows.
+describe("publish-pages.sh", { timeout: 30_000 }, () => {
   it("prod replaces the root, removes stale root files, and keeps test/ and .nojekyll byte for byte", () => {
     const before = remoteFiles();
     const res = publish(
@@ -237,7 +244,7 @@ describe("publish-pages.sh", { timeout: 30000 }, () => {
       spawnSync(
         "git",
         ["merge-base", "--is-ancestor", raceCommit, "gh-pages"],
-        { cwd: p("remote.git"), env: GIT_ENV },
+        { cwd: p("remote.git"), env: gitEnv() },
       ).status,
     ).toBe(0);
     expect(commitCount()).toBe(3);
@@ -246,5 +253,39 @@ describe("publish-pages.sh", { timeout: 30000 }, () => {
   it("never force pushes", () => {
     const script = readFileSync(SCRIPT, "utf8");
     expect(script).not.toMatch(/push[^\n]*(--force|-f\b|\+HEAD|\+refs)/);
+  });
+
+  it("ignores the host repository's git variables (as git sets them for hooks)", () => {
+    // A stand-in for the repository whose pre-commit hook runs this test; its origin is local.
+    const host = p("host");
+    git(root, "init", "-q", host);
+    git(host, "remote", "add", "origin", p("host-origin.git"));
+    git(root, "init", "-q", "--bare", p("host-origin.git"));
+    git(host, "commit", "-q", "--allow-empty", "-m", "host");
+    const hostState = () => [
+      git(host, "for-each-ref"),
+      git(host, "config", "core.bare"),
+      git(p("host-origin.git"), "for-each-ref"),
+    ];
+    const before = hostState();
+    const vars = {
+      GIT_DIR: `${host}/.git`,
+      GIT_INDEX_FILE: `${host}/.git/index`,
+      GIT_WORK_TREE: host,
+    };
+    let res;
+    try {
+      Object.assign(process.env, vars);
+      res = publish(
+        "prod",
+        build("dist", { "index.html": "new prod" }),
+        clonePages(),
+      );
+    } finally {
+      for (const k of Object.keys(vars)) delete process.env[k];
+    }
+    expect(res.status, res.stderr).toBe(0);
+    expect(remoteFiles()["index.html"]).toBe("new prod");
+    expect(hostState()).toEqual(before);
   });
 });
