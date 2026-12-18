@@ -274,6 +274,8 @@ export class MockSheet {
   tabColor: string | null = null;
   textStyles: { range: MockRange; style: unknown }[] = [];
   checkboxRanges: MockRange[] = [];
+  /** Rows the sheet has; when set, ranges past it throw like the real API (unset: unbounded) */
+  maxRows: number | undefined;
 
   constructor(
     private name: string,
@@ -372,11 +374,19 @@ export class MockSheet {
     return this;
   }
 
+  getMaxRows() {
+    return this.maxRows ?? 1000;
+  }
+
   getRange(a: string | number, col?: number, numRows = 1, numCols = 1): any {
     if (typeof a === "string") {
       const p = parseA1(a);
-      return new MockRange(this, p.row, p.col, p.numRows, p.numCols);
+      return this.getRange(p.row, p.col, p.numRows, p.numCols);
     }
+    if (this.maxRows !== undefined && a + numRows - 1 > this.maxRows)
+      throw new Error(
+        "The coordinates of the range are outside the dimensions of the sheet.",
+      );
     return new MockRange(this, a, col!, numRows, numCols);
   }
 

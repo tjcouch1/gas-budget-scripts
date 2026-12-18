@@ -11,7 +11,11 @@ const REPO_BASE = "/gas-budget-scripts/";
 export interface SiteBuildConfig {
   base: string;
   manifest: Partial<ManifestOptions>;
-  workbox: { cacheId?: string; navigateFallbackDenylist: RegExp[] };
+  workbox: {
+    cacheId?: string;
+    cleanupOutdatedCaches?: boolean;
+    navigateFallbackDenylist: RegExp[];
+  };
   /** Adjusts index.html (title, theme color, icons) for the site. */
   transformHtml(html: string): string;
   define: Record<string, string>;
@@ -68,6 +72,10 @@ export function siteBuildConfig(options: {
     workbox: {
       // Prod keeps Workbox's default cache names so existing installs keep their precache.
       cacheId: isTest ? storageName("budget-sw", "test") : undefined,
+      // Workbox's cleanup deletes every "-precache-" cache whose name contains the worker's scope.
+      // The test site's precache name contains prod's scope (/test/ is under it), so prod must not
+      // run it. Prod's own precache name never changes (Workbox 7), so there is nothing to clean.
+      cleanupOutdatedCaches: isTest,
       navigateFallbackDenylist,
     },
     transformHtml: (html) =>

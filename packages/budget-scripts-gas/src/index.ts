@@ -132,9 +132,17 @@ function syncInSheetMenu(): {
   const top = menuRange.getRow();
   const left = menuRange.getColumn();
   const rows = inSheetMenuRows();
-  const values = sheet
-    .getRange(top, left, rows.length + MENU_LEFTOVER_SCAN_ROWS, 3)
-    .getValues();
+  // Never read past the sheet's last row (the real API throws for that)
+  const readRows = Math.min(
+    rows.length + MENU_LEFTOVER_SCAN_ROWS,
+    sheet.getMaxRows() - top + 1,
+  );
+  if (readRows < rows.length)
+    return {
+      status: "blocked",
+      message: `The in-sheet menu needs ${rows.length} rows from the Menu cell down, but the sheet ends sooner. Add rows to the sheet (or move the Menu cell) and reopen the sheet.`,
+    };
+  const values = sheet.getRange(top, left, readRows, 3).getValues();
 
   if (values[0][0] !== "" && values[0][0] !== rows[0].header)
     return {

@@ -52,6 +52,37 @@ describe("siteBuildConfig", () => {
     expect(test.workbox.cacheId).toBe("budget-test-sw");
   });
 
+  it("prod's service worker never deletes the test site's precache", () => {
+    // Workbox 7 (workbox-precaching deleteOutdatedCaches), run on activate unless
+    // cleanupOutdatedCaches is false (vite-plugin-pwa turns it on by default): it deletes every
+    // cache whose name contains "-precache-" and the worker's scope, except its own precache.
+    const origin = "https://example.github.io";
+    const precacheName = (cacheId: string | undefined, scope: string) =>
+      `${cacheId ?? "workbox"}-precache-v2-${scope}`;
+    const deletedOnActivate = (
+      config: ReturnType<typeof siteBuildConfig>,
+      scope: string,
+      caches: string[],
+    ) =>
+      (config.workbox as { cleanupOutdatedCaches?: boolean })
+        .cleanupOutdatedCaches === false
+        ? []
+        : caches.filter(
+            (name) =>
+              name.includes("-precache-") &&
+              name.includes(scope) &&
+              name !== precacheName(config.workbox.cacheId, scope),
+          );
+    const prodScope = `${origin}${prod.base}`;
+    const testScope = `${origin}${test.base}`;
+    const caches = [
+      precacheName(prod.workbox.cacheId, prodScope),
+      precacheName(test.workbox.cacheId, testScope),
+    ];
+    expect(deletedOnActivate(prod, prodScope, caches)).toEqual([]);
+    expect(deletedOnActivate(test, testScope, caches)).toEqual([]);
+  });
+
   it("stops prod's service worker from answering navigations under /test/", () => {
     const deny = prod.workbox.navigateFallbackDenylist;
     expect(denies(deny, "/gas-budget-scripts/test/")).toBe(true);

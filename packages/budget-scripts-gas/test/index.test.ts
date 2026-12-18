@@ -484,6 +484,23 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
     ).toBe(true);
   });
 
+  it("writes the menu on a sheet that ends right below it (never reads past the last row)", async () => {
+    main.maxRows = NEW_MENU_NAMES.length + 1;
+    const { onOpen } = await load();
+    onOpen();
+    expect(names()).toEqual(NEW_MENU_NAMES);
+    expect(getEnv().logs.some((l) => String(l).includes("onOpen"))).toBe(false);
+  });
+
+  it("reports a sheet too short for the new menu without throwing or writing", async () => {
+    seedMenu(OLD_MENU_NAMES);
+    main.maxRows = OLD_MENU_NAMES.length + 1;
+    const before = main.getRange(1, 1, main.maxRows, 3).getValues();
+    const { rebuildInSheetMenu } = await load();
+    expect(rebuildInSheetMenu()).toMatch(/clear the menu cells|add rows/i);
+    expect(main.getRange(1, 1, main.maxRows, 3).getValues()).toEqual(before);
+  });
+
   it("the desktop item Rebuild in-sheet menu updates the block and reports what it did", async () => {
     const env = getEnv();
     seedMenu(OLD_MENU_NAMES);
