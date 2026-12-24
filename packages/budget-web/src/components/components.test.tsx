@@ -18,6 +18,10 @@ import { ExpensesView } from "./ExpensesView.tsx";
 import type { SyncEngine } from "../sync/engine.ts";
 import { buildViewRows } from "../sync/optimistic.ts";
 import type { ViewRow } from "../lib/rows.ts";
+import {
+  setExpensesFilterSettings,
+  setInlineEnvelopeChips,
+} from "../lib/preferences.ts";
 
 describe("TransactionSheet", () => {
   const row = (i: number, over: Partial<TransactionRowDto> = {}): ViewRow => ({
@@ -563,6 +567,10 @@ describe("TransactionSheet", () => {
     const original = within(card("Remainder"));
     await user.click(screen.getByRole("button", { name: "Edit total" }));
     const total = screen.getByLabelText("Total");
+    expect(total).toHaveAttribute("inputmode", "decimal");
+    expect(
+      screen.getAllByRole("button", { name: "Use full keyboard" }),
+    ).toHaveLength(3);
     expect(total).toHaveValue("30");
     await user.clear(total);
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a value");
@@ -608,7 +616,8 @@ describe("TransactionSheet", () => {
     const { user, onSaveGroup } = setup({}, { rows });
     await user.click(screen.getByRole("button", { name: "Edit total" }));
     const total = screen.getByLabelText("Total");
-    expect(total).toHaveAttribute("inputmode", "decimal");
+    // The total already holds a formula (25+5), so it opens with the full keyboard
+    expect(total).toHaveAttribute("inputmode", "text");
     expect(total).toHaveValue("25+5");
     await user.clear(total);
     await user.type(total, "30+5.5");
@@ -1007,9 +1016,13 @@ describe("ExpensesView", () => {
   }
 
   it("marks rows with a note in the text color; error and receipt-note bars take precedence", () => {
+    // Explicit preferences: the dropdown layout (one .min-h-14 per row), and the All filter
+    // because a complete Plain row (envelope set) is not listed under Incomplete.
+    setInlineEnvelopeChips(false);
+    setExpensesFilterSettings({ filter: "all" });
     setup(
       makeState([
-        makeRow(0, { name: "Plain" }),
+        makeRow(0, { name: "Plain", envelope: "Gas" }),
         makeRow(1, { name: "Noted", note: "for Pat" }),
         makeRow(2, { name: "Errored", note: "x", isError: true }),
         makeRow(3, { name: "Receipt", note: "x", isNote: true }),
@@ -1037,7 +1050,7 @@ describe("ExpensesView", () => {
   it("keeps search and filters while the pay period loads", () => {
     setup(undefined);
     expect(screen.getByLabelText("Search")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Uncategorized/ })).toBeVisible();
+    expect(screen.getByRole("tab", { name: /Incomplete/ })).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent(
       "Loading this pay period…",
     );
@@ -1161,6 +1174,7 @@ describe("StatusPill", () => {
     syncingReceipts: false,
     offline: false,
     notice: null,
+    importNotice: null,
     warnings: [],
   };
   const queued = [{} as never, {} as never];

@@ -93,8 +93,8 @@ export function ChipChooser({
                   : "bg-white ring-slate-300 hover:bg-teal-50 dark:bg-slate-800 dark:ring-slate-600 dark:hover:bg-slate-700"
               }`}
             >
-              <span className="inline-flex flex-col items-end">
-                <span>{option}</span>
+              <span className="inline-flex flex-col items-stretch">
+                <span className="text-left">{option}</span>
                 {renderExtra?.(option, selected)}
               </span>
             </button>

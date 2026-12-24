@@ -1,4 +1,5 @@
 import type { TransactionRowDto } from "@budget/shared";
+import { conflictTargetsOtherTransaction } from "../sync/conflict-identity.ts";
 import { groupResend } from "../sync/engine.ts";
 import { proposedGroupRows, proposedRow } from "../sync/optimistic.ts";
 import type { Conflict, GroupMutation } from "../sync/types.ts";
@@ -259,12 +260,25 @@ export function ConflictDialog({
     : mutation.baseRow;
   const mine = proposedRow(mutation, original, taxMultiplier);
   const deleteCount = isDelete ? mutation.payload.rows.length : 0;
+  // Rows may have moved since the last sync: never write over a different transaction
+  const otherTransaction = conflictTargetsOtherTransaction(conflict);
   return (
     <Dialog title="This row changed in the sheet" wide>
       <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
         Someone edited this transaction after you last synced. Choose which
         value to keep.
       </p>
+      {otherTransaction && (
+        <p
+          role="alert"
+          className="mb-3 rounded-lg bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-100"
+        >
+          The row in this place now looks like a different transaction (its date
+          or name differs), probably because rows moved in the sheet. Overwrite
+          with Mine is off so it is not written over. Accept Remote, then make
+          your change again on the right row.
+        </p>
+      )}
       {mutation.action === "splitTransaction" && (
         <p className="mb-3 text-sm">
           Your discarded change was a split into{" "}
@@ -307,7 +321,7 @@ export function ConflictDialog({
         </Button>
         <Button
           variant="danger"
-          disabled={current === null}
+          disabled={current === null || otherTransaction}
           onClick={() => onResolve("overwrite")}
         >
           Overwrite with Mine

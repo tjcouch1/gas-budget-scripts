@@ -1,5 +1,6 @@
 import type {
   AllTransactionsDto,
+  ImportedRowDto,
   NewTransactionFields,
   PayPeriodStateDto,
   SplitGroupRowChanges,
@@ -117,6 +118,14 @@ export interface Notice {
   hint?: "settings" | "no-sheet" | "variables";
 }
 
+/**
+ * The result of the last receipt import that added rows. Kept (and persisted) until the user
+ * dismisses it, apart from `notice`, so the rows it lists can be opened later.
+ */
+export interface ImportNotice extends Notice {
+  rows: ImportedRowDto[];
+}
+
 export interface EngineSnapshot {
   /** True once the cache has been loaded. */
   ready: boolean;
@@ -137,6 +146,8 @@ export interface EngineSnapshot {
   syncingReceipts: boolean;
   offline: boolean;
   notice: Notice | null;
+  /** The last receipt import that added rows, until dismissed (persisted). */
+  importNotice: ImportNotice | null;
   /** Warnings from the last getState (e.g. envelopes missing on this tab). */
   warnings: string[];
 }
@@ -147,4 +158,5 @@ export interface PersistedEngine {
   all?: AllTransactionsDto | null;
   queue: QueuedMutation[];
   conflicts: Conflict[];
+  importNotice?: ImportNotice | null;
 }

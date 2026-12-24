@@ -9,13 +9,36 @@ import {
 } from "./helpers.ts";
 
 test.describe("inline envelope chips setting", () => {
-  test("uncategorized rows show chips under the row; choosing saves and the chips stay", async ({
+  test.describe("by default", () => {
+    test.use({ inlineEnvelopeChips: "default" });
+    test("rows without an envelope show chips, not the dropdown", async ({
+      page,
+      sheetName,
+    }) => {
+      expect(sheetName).toBeTruthy();
+      await connect(page);
+      await expect(page.getByLabel("Envelope for Test Hardware")).toHaveCount(
+        0,
+      );
+      await expect(
+        page
+          .locator("[data-row-key]", { hasText: "Test Hardware" })
+          .getByRole("group", { name: "Envelope" }),
+      ).toBeVisible();
+    });
+  });
+
+  test.describe("with the chips preference on", () => {
+    test.use({ inlineEnvelopeChips: true });
+    chipTests();
+  });
+});
+
+function chipTests() {
+  test("rows without an envelope show chips under the row; choosing saves and the chips stay", async ({
     page,
     sheetName,
   }) => {
-    await page.addInitScript(() =>
-      localStorage.setItem("budget.inlineEnvelopeChips", "1"),
-    );
     await connect(page);
     // No dropdown in this mode
     await expect(page.getByLabel("Envelope for Test Hardware")).toHaveCount(0);
@@ -43,18 +66,18 @@ test.describe("inline envelope chips setting", () => {
     ).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("the Settings toggle switches the dropdown to chips", async ({
+  test("the Settings toggle switches the chips to the dropdown", async ({
     page,
     sheetName,
   }) => {
     expect(sheetName).toBeTruthy();
     await connect(page);
-    await expect(page.getByLabel("Envelope for Test Hardware")).toBeVisible();
+    await expect(page.getByLabel("Envelope for Test Hardware")).toHaveCount(0);
     await page.getByRole("button", { name: "Settings" }).click();
     await page
       .getByLabel(/Choose envelopes with chips instead of the dropdown/)
-      .check();
+      .uncheck();
     await page.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(page.getByLabel("Envelope for Test Hardware")).toHaveCount(0);
+    await expect(page.getByLabel("Envelope for Test Hardware")).toBeVisible();
   });
-});
+}

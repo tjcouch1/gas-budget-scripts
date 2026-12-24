@@ -1843,6 +1843,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 0,
             "splitGroupId": "0",
             "taxDeductible": "",
+            "time": "06:00",
           },
           {
             "cost": 25.5,
@@ -1859,6 +1860,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 1,
             "splitGroupId": "0",
             "taxDeductible": "",
+            "time": "06:00",
           },
           {
             "cost": -45,
@@ -1875,6 +1877,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 2,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "07:00",
           },
           {
             "cost": -1,
@@ -1891,6 +1894,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 3,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "07:00",
           },
           {
             "cost": -45,
@@ -1907,6 +1911,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 4,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "07:00",
           },
           {
             "cost": -20,
@@ -1923,6 +1928,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 5,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "08:00",
           },
           {
             "cost": 30.25,
@@ -1939,6 +1945,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 6,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "08:00",
           },
           {
             "cost": 25.5,
@@ -1955,6 +1962,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 7,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "09:00",
           },
           {
             "cost": 25.5,
@@ -1971,6 +1979,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 8,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "09:00",
           },
           {
             "cost": 25.5,
@@ -1987,6 +1996,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 9,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "10:00",
           },
           {
             "cost": -40,
@@ -2003,6 +2013,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 10,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "10:00",
           },
         ],
       },
@@ -2029,6 +2040,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 0,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "06:00",
           },
           {
             "cost": 12.34,
@@ -2045,6 +2057,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 1,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "06:00",
           },
           {
             "cost": -8.07,
@@ -2061,6 +2074,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 2,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "06:00",
           },
           {
             "cost": 15,
@@ -2077,6 +2091,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 3,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "06:00",
           },
           {
             "cost": 9.99,
@@ -2093,6 +2108,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 4,
             "splitGroupId": "4",
             "taxDeductible": "",
+            "time": "07:00",
           },
           {
             "cost": 15,
@@ -2109,6 +2125,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 5,
             "splitGroupId": "4",
             "taxDeductible": "",
+            "time": "07:00",
           },
           {
             "cost": null,
@@ -2125,6 +2142,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 6,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "08:00",
           },
           {
             "cost": 25.5,
@@ -2141,6 +2159,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 7,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "09:00",
           },
           {
             "cost": -40,
@@ -2157,6 +2176,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 8,
             "splitGroupId": null,
             "taxDeductible": "",
+            "time": "09:00",
           },
           {
             "cost": 25.5,
@@ -2173,6 +2193,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 9,
             "splitGroupId": "9",
             "taxDeductible": "",
+            "time": "10:00",
           },
           {
             "cost": 25.5,
@@ -2189,6 +2210,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
             "rowIndex": 10,
             "splitGroupId": "9",
             "taxDeductible": "",
+            "time": "10:00",
           },
         ],
       },
@@ -2979,6 +3001,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 0,
           "splitGroupId": "0",
           "taxDeductible": "",
+          "time": "06:00",
         },
         {
           "cost": 25.5,
@@ -2995,6 +3018,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 1,
           "splitGroupId": "0",
           "taxDeductible": "",
+          "time": "06:00",
         },
         {
           "cost": -45,
@@ -3011,6 +3035,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 2,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "07:00",
         },
         {
           "cost": -1,
@@ -3027,6 +3052,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 3,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "07:00",
         },
         {
           "cost": -45,
@@ -3043,6 +3069,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 4,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "07:00",
         },
         {
           "cost": -20,
@@ -3059,6 +3086,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 5,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "08:00",
         },
         {
           "cost": 30.25,
@@ -3075,6 +3103,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 6,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "08:00",
         },
         {
           "cost": 25.5,
@@ -3091,6 +3120,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 7,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "09:00",
         },
         {
           "cost": 25.5,
@@ -3107,6 +3137,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 8,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "09:00",
         },
         {
           "cost": 25.5,
@@ -3123,6 +3154,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 9,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "10:00",
         },
         {
           "cost": -40,
@@ -3139,6 +3171,7 @@ exports[`receipt import golden end state > syncReceipts (25 threads) and getAllT
           "rowIndex": 10,
           "splitGroupId": null,
           "taxDeductible": "",
+          "time": "10:00",
         },
       ],
     },
