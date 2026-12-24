@@ -216,4 +216,24 @@ describe("EmailFetcher", () => {
     await screen.findByRole("status");
     expect(onFetched).toHaveBeenCalledWith([], "q", sheets);
   });
+
+  it("explains why bodies are missing for someone other than the owner", async () => {
+    const withheld: FetchReceiptEmailsResultDto = {
+      query: "server query",
+      threadCount: 1,
+      emails: [{ ...email, plainBody: "" }],
+      truncated: false,
+      bodiesWithheld: true,
+    };
+    const { user } = setup(
+      vi.fn(() => Promise.resolve({ data: withheld, warnings: [] })) as CallApi,
+    );
+    expect(screen.queryByText(/only to the budget's owner/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Fetch emails" }));
+    expect(
+      await screen.findByText(
+        /Email bodies are shown only to the budget's owner/,
+      ),
+    ).toBeVisible();
+  });
 });

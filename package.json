@@ -9,6 +9,7 @@
     "build": "pnpm -r run build",
     "start": "pnpm --filter @budget/scripts-gas run start",
     "push": "pnpm --filter @budget/scripts-gas run push",
+    "push:test": "pnpm --filter @budget/scripts-gas run push:test",
     "pull": "pnpm --filter @budget/scripts-gas run pull",
     "open": "pnpm --filter @budget/scripts-gas run open",
     "connect": "pnpm --filter @budget/scripts-gas run connect",

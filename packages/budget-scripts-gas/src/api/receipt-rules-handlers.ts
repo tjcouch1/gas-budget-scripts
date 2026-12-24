@@ -154,7 +154,9 @@ function cut(text: string, max: number) {
  */
 export function handleFetchReceiptEmails(
   req: Json,
+  options: { withholdBodies?: boolean } = {},
 ): HandlerResult<FetchReceiptEmailsResultDto> {
+  const withholdBodies = options.withholdBodies === true;
   const explicitSenders = validateSenders(req.senders);
   const subjects = validateSubjects(req.subjects);
   const explicitPrefixes = validateForwardSubjectPrefixes(
@@ -204,10 +206,14 @@ export function handleFetchReceiptEmails(
         truncated = true;
         break outer;
       }
-      const plain = cut(message.getPlainBody(), FETCH_PLAIN_BODY_MAX);
-      const html = includeHtml
-        ? cut(message.getBody(), FETCH_HTML_BODY_MAX)
-        : undefined;
+      // Withheld bodies are never read
+      const plain = withholdBodies
+        ? { text: "", truncated: false }
+        : cut(message.getPlainBody(), FETCH_PLAIN_BODY_MAX);
+      const html =
+        includeHtml && !withholdBodies
+          ? cut(message.getBody(), FETCH_HTML_BODY_MAX)
+          : undefined;
       const size = plain.text.length + (html?.text.length ?? 0);
       if (totalChars + size > FETCH_MAX_TOTAL_CHARS) {
         truncated = true;
@@ -246,6 +252,7 @@ export function handleFetchReceiptEmails(
       threadCount: threads.length,
       emails,
       truncated,
+      ...(withholdBodies ? { bodiesWithheld: true } : {}),
     },
   };
 }

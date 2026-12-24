@@ -54,6 +54,7 @@ export function EmailFetcher({
   const [daysText, setDaysText] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [bodiesWithheld, setBodiesWithheld] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverQuery, setServerQuery] = useState<string | null>(null);
 
@@ -123,7 +124,10 @@ export function EmailFetcher({
     setBusy(true);
     setError(null);
     setStatus(null);
-    const request: Omit<FetchReceiptEmailsRequest, "apiVersion" | "apiKey"> = {
+    const request: Omit<
+      FetchReceiptEmailsRequest,
+      "apiVersion" | "apiKey" | "session"
+    > = {
       action: "fetchReceiptEmails",
       senders: allSenders,
       includeHtml,
@@ -136,6 +140,7 @@ export function EmailFetcher({
     try {
       const { data } = await api<FetchReceiptEmailsResultDto>(request);
       setServerQuery(data.query);
+      setBodiesWithheld(data.bodiesWithheld === true);
       setStatus(
         `Fetched ${plural(data.emails.length, "email")} from ${plural(data.threadCount, "thread")}` +
           (data.truncated ? " (list cut short by the size limits)" : ""),
@@ -240,6 +245,17 @@ export function EmailFetcher({
       >
         {busy ? "Fetching…" : "Fetch emails"}
       </Button>
+      {bodiesWithheld && (
+        <p
+          role="note"
+          className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+        >
+          Email bodies are shown only to the budget's owner (the Google account
+          the script runs as, whose Gmail this is). You see senders and
+          subjects, so rules that read the body can't be previewed here. The
+          import itself still reads the full emails.
+        </p>
+      )}
       {status && (
         <p role="status" className="text-sm text-slate-700 dark:text-slate-300">
           {status}

@@ -4,6 +4,8 @@
  */
 import {
   API_VERSION,
+  type AuthMode,
+  type AuthRole,
   type ApiFailure,
   type ApiResponse,
   type ServiceInfoDto,
@@ -11,6 +13,14 @@ import {
 import { Budgeting } from "../util/budgeting.util";
 import { ApiError, getErrorMessage } from "./api-error";
 import { isAuthorized } from "./auth";
+import {
+  getAuthConfig,
+  getAuthMode,
+  handleOAuthCallback,
+  handleOAuthClaim,
+} from "./google-auth";
+import { revokeSession, verifySession } from "./sessions";
+import { assertRequestSite, getSheetSite } from "./site";
 import {
   handleAddTransaction,
   handleDeleteTransaction,
@@ -27,6 +37,51 @@ import {
   handleGetReceiptRules,
   handleSaveReceiptRules,
 } from "./receipt-rules-handlers";
+
+/** Who is calling: a Google session, or the shared API key (full access, as before) */
+type Caller =
+  | { kind: "session"; role: AuthRole; sessionId: string }
+  | { kind: "apiKey"; role: "owner" };
+
+/** Actions a viewer (`AUTH_ALLOW_VIEWERS=true`) may call: reading only, no Gmail */
+const VIEWER_ACTIONS = new Set([
+  "getState",
+  "getAllTransactions",
+  "getReceiptRules",
+  "signOut",
+]);
+
+/** Throws `unauthorized` unless the request carries a valid API key or session for `AUTH_MODE` */
+function authenticate(req: Record<string, unknown>, mode: AuthMode): Caller {
+  if (mode === "apikey") {
+    if (isAuthorized(req.apiKey)) return { kind: "apiKey", role: "owner" };
+    throw new ApiError("unauthorized", "Invalid or missing API key");
+  }
+  if (req.session !== undefined && req.session !== "") {
+    const principal = verifySession(req.session);
+    return {
+      kind: "session",
+      role: principal.role,
+      sessionId: principal.sessionId,
+    };
+  }
+  if (mode === "both" && isAuthorized(req.apiKey))
+    return { kind: "apiKey", role: "owner" };
+  throw new ApiError(
+    "unauthorized",
+    mode === "both"
+      ? "Sign in with Google, or enter a valid API key."
+      : "Sign in with Google to use this budget.",
+  );
+}
+
+function assertVersion(req: Record<string, unknown>): void {
+  if (req.apiVersion !== API_VERSION)
+    throw new ApiError(
+      "bad_request",
+      `Unsupported apiVersion; expected ${API_VERSION}`,
+    );
+}
 
 function toJsonOutput(response: ApiResponse<unknown>) {
   return ContentService.createTextOutput(JSON.stringify(response)).setMimeType(
@@ -71,18 +126,50 @@ export function handleApiRequest(body: unknown): ApiResponse<unknown> {
       throw new ApiError("bad_request", "Request body must be a JSON object");
     const req = request as Record<string, unknown>;
 
-    // Authenticate before looking at anything else in the request
-    if (!isAuthorized(req.apiKey))
-      throw new ApiError("unauthorized", "Invalid or missing API key");
+    const mode = getAuthMode();
 
-    if (req.apiVersion !== API_VERSION)
+    // The only unauthenticated actions: sign-in itself
+    if (
+      req.action === "getAuthConfig" ||
+      req.action === "oauthCallback" ||
+      req.action === "oauthClaim"
+    ) {
+      assertVersion(req);
+      assertRequestSite(req.site);
+      const data =
+        req.action === "getAuthConfig"
+          ? getAuthConfig(mode)
+          : req.action === "oauthCallback"
+            ? handleOAuthCallback(req, mode)
+            : handleOAuthClaim(req, mode);
+      return { ok: true, data };
+    }
+
+    // Authenticate before looking at anything else in the request
+    const caller = authenticate(req, mode);
+
+    assertVersion(req);
+
+    // The test site only talks to the test sheet and prod only to the real one
+    assertRequestSite(req.site);
+
+    if (caller.role === "viewer" && !VIEWER_ACTIONS.has(String(req.action)))
       throw new ApiError(
-        "bad_request",
-        `Unsupported apiVersion; expected ${API_VERSION}`,
+        "forbidden",
+        "You can only view this budget (the spreadsheet is shared with you as a viewer).",
       );
 
     let result: HandlerResult<unknown>;
     switch (req.action) {
+      case "signOut":
+        if (caller.kind !== "session")
+          throw new ApiError(
+            "bad_request",
+            "signOut needs a Google session (there is nothing to sign out with an API key).",
+          );
+        revokeSession(caller.sessionId);
+        result = { data: {} };
+        break;
       case "getState":
         result = handleGetState(req);
         break;
@@ -108,7 +195,10 @@ export function handleApiRequest(body: unknown): ApiResponse<unknown> {
         result = handleSyncReceipts(req);
         break;
       case "fetchReceiptEmails":
-        result = handleFetchReceiptEmails(req);
+        // Email bodies only for the owner, whose Gmail this is
+        result = handleFetchReceiptEmails(req, {
+          withholdBodies: caller.role !== "owner",
+        });
         break;
       case "getReceiptRules":
         result = handleGetReceiptRules();
@@ -138,6 +228,7 @@ export function doGet(_e?: GoogleAppsScript.Events.DoGet) {
   const data: ServiceInfoDto = {
     service: "budget-api",
     apiVersion: API_VERSION,
+    site: getSheetSite(),
   };
   return toJsonOutput({ ok: true, data });
 }

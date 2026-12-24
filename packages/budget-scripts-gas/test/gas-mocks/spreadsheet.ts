@@ -220,6 +220,13 @@ export class MockRange {
     this.sheet.textStyles.push({ range: this, style });
     return this;
   }
+  /** Like the real API: also clears cells holding a checkbox value */
+  removeCheckboxes() {
+    this.map((cell) => {
+      if (typeof cell.value === "boolean") cell.value = "";
+    });
+    return this;
+  }
   insertCheckboxes() {
     this.map((cell) => {
       // Checkboxes start unchecked (FALSE)
@@ -267,6 +274,8 @@ export class MockSheet {
   tabColor: string | null = null;
   textStyles: { range: MockRange; style: unknown }[] = [];
   checkboxRanges: MockRange[] = [];
+  /** Rows the sheet has; when set, ranges past it throw like the real API (unset: unbounded) */
+  maxRows: number | undefined;
 
   constructor(
     private name: string,
@@ -365,11 +374,19 @@ export class MockSheet {
     return this;
   }
 
+  getMaxRows() {
+    return this.maxRows ?? 1000;
+  }
+
   getRange(a: string | number, col?: number, numRows = 1, numCols = 1): any {
     if (typeof a === "string") {
       const p = parseA1(a);
-      return new MockRange(this, p.row, p.col, p.numRows, p.numCols);
+      return this.getRange(p.row, p.col, p.numRows, p.numCols);
     }
+    if (this.maxRows !== undefined && a + numRows - 1 > this.maxRows)
+      throw new Error(
+        "The coordinates of the range are outside the dimensions of the sheet.",
+      );
     return new MockRange(this, a, col!, numRows, numCols);
   }
 
@@ -386,8 +403,16 @@ export class MockSheet {
   }
 }
 
+/** A GAS `User` with only `getEmail` */
+const mockUser = (email: string) => ({ getEmail: () => email });
+
 export class MockSpreadsheet {
   sheets: MockSheet[] = [];
+  /** Sharing, for `getOwner`/`getEditors`/`getViewers` (null owner: a shared drive) */
+  owner: string | null = "owner@example.com";
+  editors: string[] = ["owner@example.com"];
+  /** Viewers and commenters */
+  viewers: string[] = [];
   /** Evaluate arithmetic formulas on read (off by default: tests pin the stored formula text) */
   evaluateFormulas = false;
   activeSheet: MockSheet | undefined;
@@ -411,6 +436,18 @@ export class MockSpreadsheet {
   }
   getActiveSheet(): any {
     return this.activeSheet!;
+  }
+  getOwner() {
+    gasCalls.record("Spreadsheet.getOwner");
+    return this.owner === null ? null : mockUser(this.owner);
+  }
+  getEditors() {
+    gasCalls.record("Spreadsheet.getEditors");
+    return this.editors.map(mockUser);
+  }
+  getViewers() {
+    gasCalls.record("Spreadsheet.getViewers");
+    return this.viewers.map(mockUser);
   }
   /** Test helper: `dumpCells()` of every sheet, keyed by sheet name */
   dumpSheets(): Record<string, Record<string, Partial<Cell>>> {
@@ -465,6 +502,10 @@ export class MockUi {
   }
   alert(message: string) {
     this.alerts.push(message);
+  }
+  dialogs: { html: string; title: string }[] = [];
+  showModalDialog(output: { getContent(): string }, title: string) {
+    this.dialogs.push({ html: output.getContent(), title });
   }
 }
 

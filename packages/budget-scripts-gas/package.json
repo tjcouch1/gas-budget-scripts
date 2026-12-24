@@ -11,6 +11,7 @@
     "build": "node scripts/build.ts",
     "start": "node scripts/build.ts --watch --clasp",
     "push": "pnpm run build && clasp push",
+    "push:test": "node scripts/build.ts --site=test && clasp push",
     "pull": "clasp pull",
     "open": "clasp open",
     "connect": "clasp clone SCRIPT_PROJECT_ID --rootDir ./dist",
