@@ -141,9 +141,12 @@ export class MockUtilities {
   base64Encode(data: string | number[]) {
     return fromBytes(data).toString("base64");
   }
-  /** Like GAS, throws on characters outside the web-safe alphabet */
+  /**
+   * Like GAS, throws on characters outside the web-safe alphabet. Also throws on missing padding:
+   * the real behavior there is undocumented, so src/ must not depend on it
+   */
   base64DecodeWebSafe(encoded: string) {
-    if (!/^[A-Za-z0-9_-]*={0,2}$/.test(encoded))
+    if (!/^[A-Za-z0-9_-]*={0,2}$/.test(encoded) || encoded.length % 4 !== 0)
       throw new Error("Could not decode string.");
     return toSignedBytes(Buffer.from(encoded, "base64url"));
   }
@@ -259,9 +262,15 @@ export class MockSession {
   }
 }
 
-/** ScriptApp: only `getService().getUrl()` */
+/** ScriptApp: `getService().getUrl()` (src/ must not use it) and `requireAllScopes` */
 export class MockScriptApp {
+  readonly AuthMode = { FULL: "FULL" } as const;
   serviceUrl: string | null = null;
+  requireAllScopesCalls: string[] = [];
+  /** Real GAS ends the execution with an authorization prompt when a consent is missing */
+  requireAllScopes(authMode: string) {
+    this.requireAllScopesCalls.push(authMode);
+  }
   getService() {
     return { getUrl: () => this.serviceUrl };
   }

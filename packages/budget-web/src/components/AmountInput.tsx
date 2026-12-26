@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type InputHTMLAttributes } from "react";
+import { useTouchDevice } from "../lib/touch.ts";
 import { inputClass } from "./ui.tsx";
 
 /** True when the text holds anything besides digits, one ".", and a leading "-". */
@@ -7,8 +8,9 @@ export function hasFormulaChars(value: string): boolean {
 }
 
 /**
- * An amount field: the decimal keyboard by default (phones have no + * / there), with a small
- * button inside the right edge that switches this field to the full keyboard while it is focused.
+ * An amount field: the decimal keyboard by default (phones have no + * / there), with, on touch
+ * devices only, a small button inside the right edge that switches this field to the full keyboard
+ * while it is focused.
  * Content that already holds formula characters opens with the full keyboard and no button.
  */
 export function AmountInput({
@@ -29,6 +31,8 @@ export function AmountInput({
   const textMode =
     (locked ?? (hasFormulaChars(value) ? "text" : "decimal")) === "text";
   const mode = textMode ? "text" : "decimal";
+  const touch = useTouchDevice();
+  const showButton = touch && mode === "decimal";
 
   // After the button switched modes, refocus (the keyboard re-opens in the new mode) at the old cursor.
   useEffect(() => {
@@ -62,7 +66,7 @@ export function AmountInput({
       <input
         ref={ref}
         {...props}
-        className={`${inputClass} ${className} ${mode === "decimal" ? "pr-12" : ""}`}
+        className={`${inputClass} ${className} ${showButton ? "pr-12" : ""}`}
         inputMode={mode}
         value={value}
         onFocus={(e) => {
@@ -75,7 +79,7 @@ export function AmountInput({
           onBlur?.(e);
         }}
       />
-      {mode === "decimal" && (
+      {showButton && (
         <button
           type="button"
           aria-label="Use full keyboard"

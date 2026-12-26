@@ -6,6 +6,7 @@ import {
   createSignInSecrets,
   deviceLabel,
   encodeState,
+  gasUrlFromAppLink,
   gasUrlFromState,
   GOOGLE_AUTHORIZE_URL,
   pkceChallenge,
@@ -98,6 +99,28 @@ describe("authorization request", () => {
       ),
     ).toBe("Android (Chrome)");
     expect(deviceLabel("")).toBe("Browser");
+  });
+});
+
+describe("a pasted app link", () => {
+  const link = (gas: string) =>
+    `https://app.example.com/budget/test/#gas=${encodeURIComponent(gas)}`;
+
+  it("gives the web app URL", () => {
+    expect(gasUrlFromAppLink(` ${link(GAS)}\n`)).toBe(GAS);
+    expect(gasUrlFromAppLink(`https://app.example.com/#gas=${GAS}`)).toBe(GAS);
+  });
+
+  it("is null for anything but a link to a valid /exec URL", () => {
+    for (const text of [
+      "",
+      GAS,
+      link("https://evil.example.com/macros/s/x/exec"),
+      link("https://script.google.com/macros/s/x/dev"),
+      "https://app.example.com/#gas=%E0%A4%A",
+      `#gas=${encodeURIComponent(GAS)}`,
+    ])
+      expect(gasUrlFromAppLink(text), text).toBeNull();
   });
 });
 

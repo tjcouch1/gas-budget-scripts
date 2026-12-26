@@ -105,6 +105,8 @@ pnpm run push:test                 # any shell, including PowerShell and cmd (bu
 
 Any other value fails the build.
 
+The build also takes an optional `GAS_DEPLOYMENT_ID` (the deployment ID only, not a URL), which "Get app link" uses. CI passes the environment's secret; the build never prints it. After a manual push without it, set the Script Property `WEB_APP_URL` instead.
+
 ### Web app (PWA)
 
 ```bash
@@ -123,6 +125,17 @@ Each person signs in to the web app with their own Google account instead of sha
 - **Roles:** the owner (the Google account the script runs as, whose Gmail is read) can do everything and is the only one who sees email bodies in Customize variables. Editors can do everything else, including importing receipts; their email preview shows senders and subjects only. Viewers can only read.
 - **Sessions** last until unused for `AUTH_SESSION_IDLE_DAYS` (default 180) days, sliding on every use. Settings → **Sign out this device** ends one session. The sheet menu **Budgeting → Sign out all devices** ends every session (it bumps `AUTH_EPOCH`). The session store keeps at most 100 sessions in Script Properties (only hashes of the tokens).
 - **App link:** the sheet menu **Budgeting → Get app link** shows (and writes next to the in-sheet menu item) a link to the app with this sheet's `/exec` URL in the `#gas=` fragment, the deployment's short ID (the last 6 characters of the deployment ID, e.g. `…abc123`) and the warning "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf." Open it on a phone and the URL is filled in for you, but only when no URL is saved on that device yet; the app removes it from the address bar. A link to a **different** script than the saved one shows a warning with both short IDs and keeps the current script unless you confirm the replacement: a crafted link could otherwise send your sign-in to someone else's script, which could then act as you on your budget. Settings (next to the URL and **Sign in with Google**) and the "Continue" hand-off page show the short ID of the script you are signing in to; it must match what "Get app link" shows in your own sheet.
+  The link never guesses the deployment: it uses the Script Property `WEB_APP_URL` if set, else the deployment ID built in by CI, else it tells you to set `WEB_APP_URL`. You can also paste the whole link into the **Web app URL** field in Settings.
+
+**Troubleshooting**
+
+- **Sign-in fails:** the app shows the reason and what to do. To test the setup, the owner runs `checkGoogleSignIn` in the sheet's Apps Script editor (Run, then approve **every** permission; the report opens as a dialog in the sheet's own tab, and is in the execution log) or uses **Budgeting → Check Google sign-in**. It lists each setting as OK, PROBLEM or NOTE and never shows the client secret.
+  - "does not have permission to contact Google": run it in the editor, signed in as the account that deployed the web app, and tick every permission.
+  - `invalid_client`: copy the client ID and secret again into `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`.
+  - `redirect_uri_mismatch`: add `APP_URL` to the OAuth client's Authorized redirect URIs, exactly, with the trailing `/`. The check cannot always detect this one.
+  - `invalid_grant`: the one-time code expired or was used; sign in again.
+- **"Could not reach this web app URL":** the URL is wrong or not a current deployment, its access is not **Anyone**, or the device is offline. Copy the URL from Deploy → Manage deployments.
+- **"Get app link" has the wrong or no deployment:** set `WEB_APP_URL` to the `/exec` URL the app uses. Its last 6 characters before `/exec` are the short ID.
 
 Setting it up (Google Cloud, Script Properties, permissions and the `AUTH_MODE` rollout) is part of the [setup checklist](#setup-checklist-owner-in-this-order), sections G to J.
 
@@ -139,7 +152,7 @@ Setting it up (Google Cloud, Script Properties, permissions and the `AUTH_MODE` 
 | `AUTH_SESSION_MAX_DAYS`  | optional absolute cap from sign-in, default `0` (none)                                                                                                                                                                                  |
 | `AUTH_ACL_CACHE_SECONDS` | optional, default `600`                                                                                                                                                                                                                 |
 | `OAUTH_REDIRECT_URIS`    | optional extra redirect URIs, comma-separated (e.g. `http://localhost:5173/`)                                                                                                                                                           |
-| `WEB_APP_URL`            | optional `/exec` URL for "Get app link" if it can't find the deployment URL itself                                                                                                                                                      |
+| `WEB_APP_URL`            | optional `/exec` URL for "Get app link"; wins over the deployment ID built in by CI. Needed after manual pushes                                                                                                                         |
 
 `AUTH_EPOCH` and the `auth.session.*` entries are written by the script; leave them alone (delete `auth.session.*` entries only to revoke).
 
@@ -276,7 +289,7 @@ Do these in order. Prod keeps working at every step: it keeps its `/exec` URL, i
 
 12. Merge PR #11 into `main`. Then retarget PR #12 to `main` and merge it.
 13. Create the test deploy branch from `main` and push it: `git push origin main:deploy-budget-sheet-test`. This deploys the test sheet's script (built for the test site, so the sheet needs no `BUDGET_SITE` property) and publishes `/test/`.
-14. Authorize the new permissions on the **test** sheet: open its Apps Script editor, pick any function (e.g. `logVariables`) in the Run dropdown, run it and approve (calling Google's token endpoint, showing dialogs). Until then the web app can't use them.
+14. Authorize the new permissions on the **test** sheet: open its Apps Script editor, pick `checkGoogleSignIn` in the Run dropdown, run it and approve **every** permission (calling Google's token endpoint, showing dialogs). Until then the web app can't use them.
 15. Install the test site: on each phone open the prod site once (it picks up the service worker that leaves `/test/` alone; tap Update if offered), then open `https://tjcouch1.github.io/gas-budget-scripts/test/`, Add to Home Screen, and in Settings enter the **test** sheet's `/exec` URL and API key (`AUTH_MODE` is still unset, so the API key works as before).
 
 **G. Google sign-in: Google Cloud (once, for both sites)**

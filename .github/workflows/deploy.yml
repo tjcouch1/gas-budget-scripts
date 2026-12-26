@@ -68,16 +68,23 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run test
       # BUDGET_SITE bakes this environment's site into the script (Script Property BUDGET_SITE
-      # still overrides it), so the sheet needs no hand-set property.
+      # still overrides it), so the sheet needs no hand-set property. GAS_DEPLOYMENT_ID bakes in the
+      # deployment "Get app link" points to (WEB_APP_URL overrides it); the build never prints it.
       - run: pnpm run build
         env:
           BUDGET_SITE: ${{ needs.setup.outputs.site }}
-      - name: Check the script build is the expected site
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+      - name: Check the script build is the expected site and deployment
         env:
           SITE: ${{ needs.setup.outputs.site }}
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
         run: |
           grep -q "? \"$SITE\" : \"\"" packages/budget-scripts-gas/dist/index.js ||
             { echo "::error::dist/index.js was not built for site $SITE"; exit 1; }
+          # -q: the ID is never printed. An unset secret is reported by the next step.
+          id=$(printf '%s' "$GAS_DEPLOYMENT_ID" | tr -d '[:space:]')
+          grep -qF -- "\"$id\"" packages/budget-scripts-gas/dist/index.js ||
+            { echo "::error::dist/index.js does not contain this environment's deployment ID"; exit 1; }
 
       - name: Write clasp credentials and project file
         env:

@@ -2,15 +2,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { EnvelopeRowDto, PayPeriodStateDto } from "@budget/shared";
 import { formatCost, formatShortDate } from "../lib/format.ts";
 import {
+  detailsLabel,
   FILTERS,
   groupRows,
   matchesFilter,
-  matchesSearch,
+  matchesView,
+  MISSING_FILTERS,
+  NO_NAME,
+  parseDetailsFilter,
   MISSING_FIELD_LABEL,
   missingFields,
   orderEnvelopeOptions,
   SORTS,
   sortGroups,
+  type DetailsFilter,
   type FilterId,
   type SortId,
   type ViewRow,
@@ -108,7 +113,7 @@ export function RowButton({
           : "";
   const nameBlock = (
     <span className="flex min-w-0 flex-1 flex-col text-left">
-      <span className="truncate font-medium">{row.name || "(no name)"}</span>
+      <span className="truncate font-medium">{row.name || NO_NAME}</span>
       <span className="truncate text-xs text-slate-500 dark:text-slate-400">
         {formatShortDate(row.date)}
         {row.paidWith ? ` · ${row.paidWith}` : ""}
@@ -166,7 +171,7 @@ export function RowButton({
             {nameBlock}
           </button>
           <select
-            aria-label={`Envelope for ${row.name || "(no name)"}`}
+            aria-label={`Envelope for ${row.name || NO_NAME}`}
             className="mx-2 max-w-32 shrink-0 rounded-lg border border-slate-300 bg-white px-1 py-1 text-xs dark:border-slate-600 dark:bg-slate-800"
             value=""
             onChange={(e) => {
@@ -261,8 +266,10 @@ export function ExpensesView({
   rows: currentRows,
   showAll,
   allSheetNames = null,
+  dateBounds = null,
   snapshot,
   jumpTo = null,
+  onJumpTaken,
 }: {
   engine: SyncEngine;
   sheetName: string;
@@ -274,6 +281,8 @@ export function ExpensesView({
   showAll: boolean;
   /** Pay periods the multi-period view shows (a date range); null for every pay period. */
   allSheetNames?: string[] | null;
+  /** Limits the multi-period view to transactions dated inside (yyyy-MM-dd, inclusive). */
+  dateBounds?: { start: string; end: string } | null;
   snapshot: Pick<
     EngineSnapshot,
     | "all"
@@ -290,6 +299,8 @@ export function ExpensesView({
    * repeats the request.
    */
   jumpTo?: { sheetName: string; rowIndex: number; seq: number } | null;
+  /** Called once the view has taken over `jumpTo`. */
+  onJumpTaken?: () => void;
 }) {
   const [inlineChips] = useInlineEnvelopeChips();
   // Restored from, and saved to, the one filter-settings object in preferences.
@@ -313,6 +324,13 @@ export function ExpensesView({
   const setQuery = (next: string) => {
     setQueryState(next);
     setExpensesFilterSettings({ search: next });
+  };
+  const [details, setDetailsState] = useState<DetailsFilter>(
+    () => getExpensesFilterSettings().details,
+  );
+  const setDetails = (next: DetailsFilter) => {
+    setDetailsState(next);
+    setExpensesFilterSettings({ details: next });
   };
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -354,7 +372,20 @@ export function ExpensesView({
         : [],
     [showAll, all, queue, allSheetNames],
   );
-  const rows = showAll ? allRows : currentRows;
+  // A calendar month cuts across pay periods; rows without a date belong to none
+  const datedRows = useMemo(
+    () =>
+      dateBounds
+        ? allRows.filter(
+            (r) => r.date >= dateBounds.start && r.date <= dateBounds.end,
+          )
+        : allRows,
+    [allRows, dateBounds],
+  );
+  const undated = dateBounds
+    ? allRows.filter((r) => !r.synthetic && r.date.trim() === "").length
+    : 0;
+  const rows = showAll ? datedRows : currentRows;
 
   // Rows whose save is in flight or just confirmed stay listed so the user sees the result.
   const { conflicts, offline, recentlySaved } = snapshot;
@@ -369,10 +400,10 @@ export function ExpensesView({
   const groups = useMemo(
     () =>
       sortGroups(
-        groupRows(rows, filter, query, (r) => statuses.has(r.key)),
+        groupRows(rows, filter, query, (r) => statuses.has(r.key), details),
         sort,
       ),
-    [rows, filter, query, statuses, sort],
+    [rows, filter, query, statuses, sort, details],
   );
   const counts = useMemo(() => {
     const result = {} as Record<FilterId, number>;
@@ -424,6 +455,23 @@ export function ExpensesView({
     [rawEnvelopeOptions, rows, openSheetName, openKey, adding],
   );
 
+  // The envelopes of the Details filter, in sheet order (several tabs: each name once)
+  const listedEnvelopes = showAll
+    ? (all?.sheets ?? [])
+        .filter((sheet) => !allSheetNames || allSheetNames.includes(sheet.name))
+        .flatMap((sheet) => sheet.envelopeOptions ?? [])
+    : (state?.envelopeOptions ?? envelopes?.map((e) => e.name) ?? []);
+  const chosenEnvelope = details.startsWith("envelope:")
+    ? details.slice("envelope:".length)
+    : null;
+  // A chosen envelope the data lacks stays listed: the filter is never invisible
+  const detailsEnvelopes = [
+    ...new Set([
+      ...listedEnvelopes,
+      ...(chosenEnvelope === null ? [] : [chosenEnvelope]),
+    ]),
+  ];
+
   /** The All-view tab a listed row lives in (null outside All). */
   const sheetOf = (row: ViewRow) =>
     showAll && all
@@ -451,8 +499,11 @@ export function ExpensesView({
     if (!jumpTo) return;
     setQuery("");
     setFilter("all");
+    setDetails("any");
     setJumpKey(`row:${jumpTo.rowIndex}`);
     setJumpSheet(jumpTo.sheetName);
+    // Taken: a later remount of this view (tab switch) must not repeat it
+    onJumpTaken?.();
     // Only a new request (seq) starts a jump
   }, [jumpSeq]);
 
@@ -504,6 +555,52 @@ export function ExpensesView({
             ))}
           </select>
         </div>
+        <div className="flex items-center gap-2">
+          <div
+            className={`flex min-w-0 flex-1 items-center gap-2 text-sm ${
+              details === "any"
+                ? "text-slate-600 dark:text-slate-300"
+                : "font-semibold text-teal-800 dark:text-teal-300"
+            }`}
+          >
+            <span aria-hidden="true">Details</span>
+            <select
+              aria-label="Details"
+              className={`${inputClass} min-w-0 flex-1 ${
+                details === "any" ? "" : "ring-2 ring-teal-600"
+              }`}
+              value={details}
+              onChange={(e) => setDetails(parseDetailsFilter(e.target.value))}
+            >
+              <option value="any">Any</option>
+              <optgroup label="Missing">
+                {MISSING_FILTERS.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </optgroup>
+              {detailsEnvelopes.length > 0 && (
+                <optgroup label="By envelope">
+                  {detailsEnvelopes.map((name) => (
+                    <option key={name} value={`envelope:${name}`}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+          {details !== "any" && (
+            <Button
+              size="sm"
+              aria-label="Clear details filter"
+              onClick={() => setDetails("any")}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
         <div
           className="flex gap-2 overflow-x-auto"
           role="tablist"
@@ -536,7 +633,22 @@ export function ExpensesView({
         </p>
       )}
 
-      {showAll && !all ? (
+      {undated > 0 && (
+        <p
+          data-testid="undated-note"
+          className="pb-2 text-center text-sm text-slate-500"
+        >
+          {undated === 1
+            ? "1 transaction without a date is hidden."
+            : `${undated} transactions without a date are hidden.`}
+        </p>
+      )}
+
+      {showAll && allSheetNames?.length === 0 ? (
+        <p role="status" className="py-10 text-center text-slate-500">
+          No pay periods in this range.
+        </p>
+      ) : showAll && !all ? (
         <p role="status" className="py-10 text-center text-slate-500">
           {loadingAll
             ? "Loading pay periods…"
@@ -549,10 +661,14 @@ export function ExpensesView({
       ) : groups.length === 0 ? (
         <p className="py-10 text-center text-slate-500">
           {rows.length === 0
-            ? "No transactions in this pay period yet."
-            : filter === "incomplete" && !query
-              ? "Nothing is incomplete."
-              : "Nothing matches."}
+            ? dateBounds
+              ? "No transactions dated in this month."
+              : "No transactions in this pay period yet."
+            : details !== "any"
+              ? `Nothing matches. Details filter: ${detailsLabel(details)}.`
+              : filter === "incomplete" && !query
+                ? "Nothing is incomplete."
+                : "Nothing matches."}
         </p>
       ) : (
         <ul ref={listRef} className="space-y-3">
@@ -571,7 +687,7 @@ export function ExpensesView({
                     row={r}
                     dim={
                       !statuses.has(r.key) &&
-                      !(matchesFilter(r, filter) && matchesSearch(r, query))
+                      !matchesView(r, filter, query, details)
                     }
                     status={statuses.get(r.key) ?? null}
                     highlighted={highlightKey === r.key}
@@ -585,6 +701,7 @@ export function ExpensesView({
                         : (row) => {
                             setQuery("");
                             setFilter("all");
+                            setDetails("any");
                             setJumpKey(row.key);
                           }
                     }

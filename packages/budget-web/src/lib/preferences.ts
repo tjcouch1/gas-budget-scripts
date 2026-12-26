@@ -1,6 +1,13 @@
 import { useSyncExternalStore } from "react";
 import { getSplitGroupKey } from "@budget/shared";
-import { FILTERS, SORTS, type FilterId, type SortId } from "./rows.ts";
+import {
+  FILTERS,
+  parseDetailsFilter,
+  SORTS,
+  type DetailsFilter,
+  type FilterId,
+  type SortId,
+} from "./rows.ts";
 import { storageName } from "./site.ts";
 
 /** Per-device preference (not a secret): whether Envelope choosers start expanded. */
@@ -192,12 +199,14 @@ export interface ExpensesFilterSettings {
   filter: FilterId;
   search: string;
   sort: SortId;
+  details: DetailsFilter;
 }
 
 const DEFAULT_EXPENSES_FILTER: ExpensesFilterSettings = {
   filter: "incomplete",
   search: "",
   sort: "date-desc",
+  details: "any",
 };
 
 function readStoredFilterObject(): Record<string, unknown> {
@@ -225,6 +234,7 @@ export function getExpensesFilterSettings(): ExpensesFilterSettings {
     sort:
       SORTS.find((x) => x.id === stored.sort)?.id ??
       DEFAULT_EXPENSES_FILTER.sort,
+    details: parseDetailsFilter(stored.details),
   };
 }
 

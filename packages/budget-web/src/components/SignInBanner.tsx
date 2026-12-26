@@ -103,7 +103,8 @@ export function SignInBanner({
       return box(
         "error",
         <>
-          <span>{outcome.message}</span>
+          {/* The server's reason may hold a long address (e.g. a redirect URI to register) */}
+          <span className="min-w-0 wrap-anywhere">{outcome.message}</span>
           <span className="flex gap-2">
             <Button size="sm" onClick={onTryAgain}>
               Try again

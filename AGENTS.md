@@ -18,6 +18,8 @@ packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project
   src/api/                    #   Web App JSON API: router (doGet/doPost), auth (API_KEY), site (BUDGET_SITE guard: wrong_site), handlers, serialize (DTOs)
   src/api/google-auth.ts, sessions.ts, access.ts  # Google sign-in (oauthCallback/oauthClaim, token exchange), sessions, sharing roles
   src/api/auth-menu.ts        #   Sheet menu "Get app link" and "Sign out all devices"
+  src/api/sign-in-check.ts    #   checkGoogleSignIn (menu / editor): permissions, Script Properties, token endpoint probe
+  src/api/deployment.ts       #   the /exec URL: WEB_APP_URL, else the built-in deployment ID; never ScriptApp getUrl()
   src/util/budgeting.util.ts  #   Receipt import (recordReceiptsCore), transaction sheet creation, splitTransaction (N children)
   src/util/receipt-rules.util.ts, global-variables-setup.util.ts  # load/validate ReceiptRules; setupAddOptionalGlobalVariables
   src/api/receipt-rules-handlers.ts  #   fetchReceiptEmails (read-only), getReceiptRules, saveReceiptRules
@@ -27,7 +29,7 @@ packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project
   src/util/a1.util.ts         #   A1 notation helpers shared by the Variables setup utilities
   src/util/util.ts, spreadsheet-util.util.ts
   src/models/                 #   receipt-info, thread-info, thread-list (Gmail parsing)
-  scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer); BUDGET_SITE / --site bakes the site (build-site.ts)
+  scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer); BUDGET_SITE / --site bakes the site, GAS_DEPLOYMENT_ID (optional, never printed) the deployment (build-site.ts)
   test/*.test.ts              #   Vitest characterization tests
   test/gas-mocks/             #   In-memory SpreadsheetApp / GmailApp / Logger / PropertiesService / LockService / ContentService / Utilities / CacheService / UrlFetchApp / Session / ScriptApp / HtmlService mocks; google-oauth.ts = fake Google token endpoint (tests and demo only)
   test/fixtures/              #   Shared pure-data fixtures: receipts.ts (sample emails + expected parse results), sheets.ts (demo/sample sheet data)
