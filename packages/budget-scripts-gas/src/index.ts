@@ -1,4 +1,5 @@
 import { getAppLink, signOutAllDevices } from "./api/auth-menu";
+import { checkGoogleSignIn } from "./api/sign-in-check";
 import { Budgeting } from "./util/budgeting.util";
 import { withScriptLock } from "./util/lock.util";
 import { Variables } from "./util/variables.util";
@@ -7,6 +8,7 @@ import { Variables } from "./util/variables.util";
 export { doGet, doPost } from "./api/router";
 export { setupGenerateApiKey } from "./api/auth";
 export { getAppLink, signOutAllDevices } from "./api/auth-menu";
+export { checkGoogleSignIn } from "./api/sign-in-check";
 export { setupAddOptionalSheetVariables } from "./util/sheet-variables-setup.util";
 export { setupAddOptionalGlobalVariables } from "./util/global-variables-setup.util";
 
@@ -23,6 +25,7 @@ const menuActions = {
   addTransactionSheets,
   getAppLink,
   signOutAllDevices,
+  checkGoogleSignIn,
 } satisfies Record<string, () => unknown>;
 
 type MenuActionName = keyof typeof menuActions;
@@ -63,6 +66,7 @@ const menu: {
     undefined,
     { name: "Get app link", functionName: "getAppLink" },
     { name: "Sign out all devices", functionName: "signOutAllDevices" },
+    { name: "Check Google sign-in", functionName: "checkGoogleSignIn" },
   ],
 };
 

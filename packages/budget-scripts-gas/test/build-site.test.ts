@@ -1,6 +1,11 @@
 /** The GAS build's site (scripts/build-site.ts): `BUDGET_SITE` or `--site=` when building */
 import { describe, expect, it } from "vitest";
-import { buildSiteDefine, resolveBuildSite } from "../scripts/build-site";
+import {
+  buildDeploymentIdDefine,
+  buildSiteDefine,
+  resolveBuildDeploymentId,
+  resolveBuildSite,
+} from "../scripts/build-site";
 
 describe("resolveBuildSite", () => {
   it("is empty (prod unless the Script Property says otherwise) with nothing set", () => {
@@ -32,5 +37,40 @@ describe("resolveBuildSite", () => {
   it("becomes an esbuild define for __BUDGET_SITE__", () => {
     expect(buildSiteDefine("test")).toEqual({ __BUDGET_SITE__: '"test"' });
     expect(buildSiteDefine("")).toEqual({ __BUDGET_SITE__: '""' });
+  });
+});
+
+describe("resolveBuildDeploymentId", () => {
+  const ID = "AKfycbTEST_deployment-0123456789";
+
+  it("is empty when unset and trims the value", () => {
+    expect(resolveBuildDeploymentId({})).toBe("");
+    expect(resolveBuildDeploymentId({ GAS_DEPLOYMENT_ID: " " })).toBe("");
+    expect(resolveBuildDeploymentId({ GAS_DEPLOYMENT_ID: ` ${ID}\n` })).toBe(
+      ID,
+    );
+  });
+
+  it.each([
+    `https://script.google.com/macros/s/${ID}/exec`,
+    `${ID}"; evil()`,
+    "short",
+    "a".repeat(201),
+  ])("fails on a bad shape without printing the value (%#)", (value) => {
+    let message = "";
+    try {
+      resolveBuildDeploymentId({ GAS_DEPLOYMENT_ID: value });
+    } catch (e) {
+      message = String(e);
+    }
+    expect(message).toMatch(/GAS_DEPLOYMENT_ID must be a deployment ID/);
+    expect(message).not.toContain(value);
+    expect(message).not.toContain(ID);
+  });
+
+  it("becomes an esbuild define", () => {
+    expect(buildDeploymentIdDefine(ID)).toEqual({
+      __GAS_DEPLOYMENT_ID__: JSON.stringify(ID),
+    });
   });
 });

@@ -4,15 +4,12 @@
  * in-sheet menu writes next to the item.
  */
 import { APP_LINK_WARNING, shortDeploymentId } from "@budget/shared";
+import { getDeploymentUrl } from "./deployment";
 import { APP_URL_PROPERTY } from "./google-auth";
 import { revokeAllSessions } from "./sessions";
 
-/** Script Property: the `/exec` URL, when `ScriptApp.getService().getUrl()` does not give it */
-export const WEB_APP_URL_PROPERTY = "WEB_APP_URL";
-
-const EXEC_URL_PATTERN = /^https:\/\/script\.google\.com\/.*\/exec$/;
-
-function tryAlert(message: string): void {
+/** Shows an alert on desktop; only logs where there is no UI */
+export function tryAlert(message: string): void {
   try {
     SpreadsheetApp.getUi().alert(message);
   } catch (e) {
@@ -27,21 +24,6 @@ const escapeHtml = (text: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-
-function getDeploymentUrl(): string | null {
-  const configured =
-    PropertiesService.getScriptProperties()
-      .getProperty(WEB_APP_URL_PROPERTY)
-      ?.trim() ?? "";
-  if (configured) return configured;
-  let serviceUrl: string | null;
-  try {
-    serviceUrl = ScriptApp.getService().getUrl();
-  } catch {
-    serviceUrl = null;
-  }
-  return serviceUrl && EXEC_URL_PATTERN.test(serviceUrl) ? serviceUrl : null;
-}
 
 /**
  * Menu "Get app link": the web app's address (Script Property `APP_URL`) with this sheet's
@@ -62,13 +44,12 @@ export function getAppLink(): string {
     tryAlert(message);
     return message;
   }
-  const execUrl = getDeploymentUrl();
-  if (!execUrl) {
-    const message =
-      "Could not find this sheet's web app URL. Deploy the web app, or set the Script Property WEB_APP_URL to its /exec URL.";
-    tryAlert(message);
-    return message;
+  const deployment = getDeploymentUrl();
+  if (deployment.url === null) {
+    tryAlert(deployment.problem);
+    return deployment.problem;
   }
+  const execUrl = deployment.url;
   const link = `${appUrl}#gas=${encodeURIComponent(execUrl)}`;
   const shortId = shortDeploymentId(execUrl);
   const safe = escapeHtml(link);

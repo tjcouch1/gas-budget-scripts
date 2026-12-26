@@ -70,7 +70,7 @@ export function fakeGas() {
         )
           body = fail(
             "unauthorized",
-            "Google sign-in failed. Please try again.",
+            "Google refused the sign-in (HTTP 400, invalid_grant). The sign-in code expired or was already used. Please sign in again.",
           );
         else
           body = ok({

@@ -80,6 +80,43 @@ test.describe("app links", () => {
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
+  test("a whole app link pasted into Settings becomes the web app URL", async ({
+    page,
+    sheetName,
+  }) => {
+    expect(sheetName).toBeTruthy();
+    await page.goto("/");
+    const dialog = page.getByRole("dialog", { name: "Connection settings" });
+    const field = dialog.getByLabel("Web app URL");
+    await field.fill(
+      `https://app.example.com/budget/#gas=${encodeURIComponent(GAS_URL)}`,
+    );
+    await expect(field).toHaveValue(GAS_URL);
+    await expect(
+      dialog.getByRole("button", { name: "Sign in with Google" }),
+    ).toBeVisible();
+  });
+
+  test("pasting a link to a different script into Settings warns first", async ({
+    page,
+    sheetName,
+  }) => {
+    expect(sheetName).toBeTruthy();
+    await connect(page);
+    await page.getByRole("button", { name: "Settings" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connection settings" });
+    await dialog
+      .getByLabel("Web app URL")
+      .fill(
+        `https://app.example.com/budget/#gas=${encodeURIComponent(OTHER_GAS)}`,
+      );
+    const warning = page.getByRole("alertdialog");
+    await expect(warning).toContainText("…demo → …cker99");
+    await page.keyboard.press("Escape");
+    await expect(warning).toHaveCount(0);
+    await expect(dialog.getByLabel("Web app URL")).toHaveValue("");
+  });
+
   test("the sign-in hand-off page names the target script and warns", async ({
     page,
     sheetName,

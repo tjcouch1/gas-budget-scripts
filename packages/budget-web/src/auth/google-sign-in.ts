@@ -164,6 +164,24 @@ export function takeRedirectParams(win: Window): RedirectParams | null {
   return params;
 }
 
+/** The web app URL in an app link's fragment (`#gas=<url>`), only when it is a valid one */
+function gasUrlFromHash(hash: string): string | null {
+  if (!hash.startsWith("#gas=")) return null;
+  let value: string;
+  try {
+    value = decodeURIComponent(hash.slice("#gas=".length));
+  } catch {
+    return null;
+  }
+  return validateGasUrl(value) ? value.trim() : null;
+}
+
+/** The web app URL in a whole pasted app link (`https://…/#gas=…`), or null when it is not one */
+export function gasUrlFromAppLink(text: string): string | null {
+  const match = /^https?:\/\/[^#\s]+(#gas=\S+)$/.exec(text.trim());
+  return match ? gasUrlFromHash(match[1]!) : null;
+}
+
 /**
  * Reads the web app URL from an app link (`#gas=<url>`, from the sheet menu "Get app link") and
  * clears the fragment. A fragment never reaches a server or its logs
@@ -173,13 +191,7 @@ export function takeAppLink(win: Window): string | null {
   if (!hash.startsWith("#gas=")) return null;
   const url = new URL(win.location.href);
   win.history.replaceState(win.history.state, "", url.pathname + url.search);
-  let value: string;
-  try {
-    value = decodeURIComponent(hash.slice("#gas=".length));
-  } catch {
-    return null;
-  }
-  return validateGasUrl(value) ? value.trim() : null;
+  return gasUrlFromHash(hash);
 }
 
 /** A short label for this device, shown with its session (e.g. "iPhone (Safari)") */

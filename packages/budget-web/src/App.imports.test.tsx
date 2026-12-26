@@ -169,4 +169,50 @@ describe("the import notice and its rows", () => {
       ).toHaveClass("ring-2"),
     );
   });
+
+  async function showOlderInAll() {
+    localStorage.setItem(
+      "budget.expensesFilter",
+      JSON.stringify({ details: "missing:date" }),
+    );
+    const context = await setup();
+    const { user } = context;
+    await user.click(
+      await screen.findByRole("button", { name: "Sync receipts" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Imported 2 receipts." }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Imported receipts" });
+    const olderRow = (
+      await within(dialog).findByText("Older shop")
+    ).closest<HTMLElement>("[data-row-key]")!;
+    await user.click(
+      within(olderRow).getByRole("button", { name: "Show in All" }),
+    );
+    await screen.findByText("Older shop");
+    return context;
+  }
+
+  it("Show in All from the notice clears the Details filter", async () => {
+    window.location.hash = "#/expenses";
+    await showOlderInAll();
+    expect(screen.getByRole("combobox", { name: "Details" })).toHaveValue(
+      "any",
+    );
+  });
+
+  it("a handled Show in All does not reset the filters when returning to Expenses", async () => {
+    window.location.hash = "#/expenses";
+    const { user } = await showOlderInAll();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Details" }),
+      "envelope:Gas",
+    );
+    await user.click(screen.getByRole("button", { name: "Envelopes" }));
+    await user.click(screen.getByRole("button", { name: "Expenses" }));
+    expect(screen.getByRole("combobox", { name: "Details" })).toHaveValue(
+      "envelope:Gas",
+    );
+  });
 });
