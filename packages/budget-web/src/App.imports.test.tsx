@@ -164,9 +164,11 @@ describe("the import notice and its rows", () => {
         OLDER,
       ),
     );
-    expect(
-      sent.some((s) => s.action === "getState" && s.sheetName === OLDER),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        sent.some((s) => s.action === "getState" && s.sheetName === OLDER),
+      ).toBe(true),
+    );
     expect(screen.getByRole("tab", { name: /^All/ })).toHaveAttribute(
       "aria-selected",
       "true",
