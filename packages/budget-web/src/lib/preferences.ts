@@ -2,10 +2,10 @@ import { useSyncExternalStore } from "react";
 import { getSplitGroupKey } from "@budget/shared";
 import {
   FILTERS,
-  parseDetailsFilter,
+  parseRowFilters,
   SORTS,
-  type DetailsFilter,
   type FilterId,
+  type RowFilters,
   type SortId,
 } from "./rows.ts";
 import { storageName } from "./site.ts";
@@ -195,18 +195,18 @@ export function useInlineEnvelopeChips(): [boolean, (on: boolean) => void] {
 export const EXPENSES_FILTER_KEY = storageName("budget.expensesFilter");
 const EXPENSES_FILTER_VERSION = 1;
 
-export interface ExpensesFilterSettings {
+export interface ExpensesFilterSettings extends RowFilters {
   filter: FilterId;
   search: string;
   sort: SortId;
-  details: DetailsFilter;
 }
 
 const DEFAULT_EXPENSES_FILTER: ExpensesFilterSettings = {
   filter: "incomplete",
   search: "",
   sort: "date-desc",
-  details: "any",
+  envelopes: [],
+  missing: [],
 };
 
 function readStoredFilterObject(): Record<string, unknown> {
@@ -234,7 +234,7 @@ export function getExpensesFilterSettings(): ExpensesFilterSettings {
     sort:
       SORTS.find((x) => x.id === stored.sort)?.id ??
       DEFAULT_EXPENSES_FILTER.sort,
-    details: parseDetailsFilter(stored.details),
+    ...parseRowFilters(stored),
   };
 }
 
@@ -242,11 +242,15 @@ export function setExpensesFilterSettings(
   patch: Partial<ExpensesFilterSettings>,
 ): void {
   try {
+    // "details" is the old single choice: migrated into envelopes/missing, so not kept
+    const stored = readStoredFilterObject();
+    delete stored.details;
+    const current = getExpensesFilterSettings();
     localStorage.setItem(
       EXPENSES_FILTER_KEY,
       JSON.stringify({
-        ...readStoredFilterObject(),
-        ...getExpensesFilterSettings(),
+        ...stored,
+        ...current,
         ...patch,
         v: EXPENSES_FILTER_VERSION,
       }),

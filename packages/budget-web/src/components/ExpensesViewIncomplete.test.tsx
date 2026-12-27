@@ -153,12 +153,23 @@ describe("sorting", () => {
       (el) => el.querySelector(".font-medium")?.textContent,
     );
 
-  it("lists rows newest first by default, with a Sort control", async () => {
+  /** Opens the panel, runs the check on a sort choice, and closes it */
+  async function sortRadio(
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+    act: (radio: HTMLElement) => unknown,
+  ) {
+    await user.click(screen.getByRole("button", { name: /^Filter & sort/ }));
+    await act(screen.getByRole("radio", { name }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+  }
+
+  it("lists rows newest first by default, with that sort checked", async () => {
     localStorage.setItem(
       "budget.expensesFilter",
       JSON.stringify({ filter: "all" }),
     );
-    setup(
+    const { user } = setup(
       makeState([
         makeRow(0, { name: "Old", date: "2026-03-01", envelope: "Gas" }),
         makeRow(1, { name: "New", date: "2026-03-09", envelope: "Gas" }),
@@ -167,7 +178,9 @@ describe("sorting", () => {
       ]),
     );
     expect(names()).toEqual(["No date", "New", "Mid", "Old"]);
-    expect(screen.getByLabelText("Sort")).toHaveValue("date-desc");
+    await sortRadio(user, "Date (newest first)", (r) =>
+      expect(r).toBeChecked(),
+    );
   });
 
   it("keeps sheet order when the user chose it", async () => {
@@ -175,14 +188,14 @@ describe("sorting", () => {
       "budget.expensesFilter",
       JSON.stringify({ filter: "all", sort: "sheet" }),
     );
-    setup(
+    const { user } = setup(
       makeState([
         makeRow(0, { name: "Old", date: "2026-03-01", envelope: "Gas" }),
         makeRow(1, { name: "New", date: "2026-03-09", envelope: "Gas" }),
       ]),
     );
     expect(names()).toEqual(["Old", "New"]);
-    expect(screen.getByLabelText("Sort")).toHaveValue("sheet");
+    await sortRadio(user, "Sheet order", (r) => expect(r).toBeChecked());
   });
 
   it("sorts by the chosen option, keeping split children together, and remembers it", async () => {
@@ -191,9 +204,9 @@ describe("sorting", () => {
       JSON.stringify({ filter: "all" }),
     );
     const { user } = setup(state());
-    await user.selectOptions(screen.getByLabelText("Sort"), "name-asc");
+    await sortRadio(user, "Name (A-Z)", (r) => user.click(r));
     expect(names()).toEqual(["Apple", "banana", "Target | a", "Target | b"]);
-    await user.selectOptions(screen.getByLabelText("Sort"), "name-desc");
+    await sortRadio(user, "Name (Z-A)", (r) => user.click(r));
     expect(names()).toEqual(["Target | a", "Target | b", "banana", "Apple"]);
     expect(
       JSON.parse(localStorage.getItem("budget.expensesFilter")!).sort,

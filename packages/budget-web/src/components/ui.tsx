@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 
 export function Button({
@@ -6,7 +15,7 @@ export function Button({
   size = "md",
   className = "",
   ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentProps<"button"> & {
   variant?: "primary" | "secondary" | "danger" | "ghost";
   size?: "md" | "sm";
 }) {
@@ -39,6 +48,9 @@ export function Dialog({
   children,
   wide = false,
   role = "dialog",
+  id,
+  anchorRef,
+  footer,
 }: {
   /** Accessible name of the dialog; also the visible heading unless `heading` is given. */
   title: string;
@@ -50,7 +62,37 @@ export function Dialog({
   wide?: boolean | "xl";
   /** "alertdialog" for a warning that needs a decision */
   role?: "dialog" | "alertdialog";
+  id?: string;
+  /**
+   * The button that opened it: on wide screens it is a popover under that button (right edges
+   * aligned) instead of a centered modal. Focus moves in, and back to the button on close.
+   */
+  anchorRef?: RefObject<HTMLElement | null>;
+  /** Actions that stay visible while the content above them scrolls. */
+  footer?: ReactNode;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState({ top: 0, right: 0 });
+  useLayoutEffect(() => {
+    const button = anchorRef?.current;
+    if (!button) return;
+    const place = () => {
+      const rect = button.getBoundingClientRect();
+      setAnchor({
+        top: rect.bottom + 8,
+        right: document.documentElement.clientWidth - rect.right,
+      });
+    };
+    place();
+    panelRef.current?.focus();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      button.focus();
+    };
+  }, [anchorRef]);
   const [dragY, setDragY] = useState(0);
   const dragStart = useRef<number | null>(null);
   useEffect(() => {
@@ -62,19 +104,41 @@ export function Dialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   const dismissable = onClose !== undefined;
+  const width =
+    wide === "xl"
+      ? "sm:max-w-3xl lg:flex lg:h-[92vh] lg:max-w-6xl lg:flex-col lg:overflow-hidden"
+      : wide
+        ? "sm:max-w-3xl"
+        : "sm:max-w-lg";
+  const layout = anchorRef
+    ? "flex max-h-[85dvh] flex-col outline-none sm:absolute sm:top-(--anchor-top) sm:right-(--anchor-right) sm:max-h-[min(44rem,calc(100dvh-var(--anchor-top)-1rem))] sm:w-96 sm:ring-1 sm:ring-slate-200 sm:dark:ring-slate-700"
+    : `max-h-[92vh] overflow-y-auto ${width}`;
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/50 sm:items-center"
+      className={`fixed inset-0 z-40 flex items-end justify-center bg-slate-900/50 sm:items-center ${anchorRef ? "sm:bg-transparent" : ""}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
       <div
+        ref={panelRef}
+        id={id}
+        tabIndex={anchorRef ? -1 : undefined}
         role={role}
         aria-modal="true"
         aria-label={title}
-        style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
-        className={`pb-safe max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 pt-2 shadow-xl sm:rounded-2xl sm:pt-4 dark:bg-slate-900 ${wide === "xl" ? "sm:max-w-3xl lg:flex lg:h-[92vh] lg:max-w-6xl lg:flex-col lg:overflow-hidden" : wide ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
+        style={
+          {
+            ...(dragY > 0 ? { transform: `translateY(${dragY}px)` } : {}),
+            ...(anchorRef
+              ? {
+                  "--anchor-top": `${anchor.top}px`,
+                  "--anchor-right": `${anchor.right}px`,
+                }
+              : {}),
+          } as CSSProperties
+        }
+        className={`pb-safe w-full rounded-t-2xl bg-white p-4 pt-2 shadow-xl sm:rounded-2xl sm:pt-4 dark:bg-slate-900 ${layout}`}
       >
         {dismissable && (
           <div
@@ -122,6 +186,15 @@ export function Dialog({
           <div className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
             {children}
           </div>
+        ) : footer ? (
+          <>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {children}
+            </div>
+            <div className="shrink-0 border-t border-slate-200 pt-3 dark:border-slate-700">
+              {footer}
+            </div>
+          </>
         ) : (
           children
         )}

@@ -30,6 +30,7 @@ packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project
   src/util/util.ts, spreadsheet-util.util.ts
   src/models/                 #   receipt-info, thread-info, thread-list (Gmail parsing)
   scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer); BUDGET_SITE / --site bakes the site, GAS_DEPLOYMENT_ID (optional, never printed) the deployment (build-site.ts)
+  scripts/deploy-version.ts   #   deploy-only: new Apps Script version only when dist/ changed (logic and tests: deploy-version-plan.ts, test/deploy-version.test.ts)
   test/*.test.ts              #   Vitest characterization tests
   test/gas-mocks/             #   In-memory SpreadsheetApp / GmailApp / Logger / PropertiesService / LockService / ContentService / Utilities / CacheService / UrlFetchApp / Session / ScriptApp / HtmlService mocks; google-oauth.ts = fake Google token endpoint (tests and demo only)
   test/fixtures/              #   Shared pure-data fixtures: receipts.ts (sample emails + expected parse results), sheets.ts (demo/sample sheet data)
@@ -63,7 +64,7 @@ packages/budget-web/          # @budget/web: React 19 + Vite + Tailwind v4 PWA (
   src/lib/site.ts             #   SITE (prod|test, from VITE_SITE) and storageName(): every localStorage key / IndexedDB name goes through it (test site: "budget-test" prefix; prod names unchanged)
   src/lib/site-build.ts       #   per-site build settings for vite.config.ts: base path, manifest (separate PWA), Workbox cacheId, prod's /test/ navigation denylist, index.html labels
   scripts/publish-pages.sh    #   deploy-only: publishes one site's build to gh-pages, touching only its own subtree (tested by scripts/publish-pages.test.ts)
-.github/workflows/deploy.yml   # Deploy on push: deploy-budget-sheet -> environment "production" (real sheet's GAS + Pages root); main -> "test" (test sheet's GAS + /test/). Order: checks, clasp push + deploy -i, web build, publish to gh-pages
+.github/workflows/deploy.yml   # Deploy on push: deploy-budget-sheet -> environment "production" (real sheet's GAS + Pages root); main -> "test" (test sheet's GAS + /test/). Order: checks, clasp push (+ deploy -i only if the script changed), web build, publish to gh-pages
 gh-pages (branch)             # Pages source "Deploy from a branch": prod at the root, test site under test/, .nojekyll. Written only by deploy.yml
 ```
 

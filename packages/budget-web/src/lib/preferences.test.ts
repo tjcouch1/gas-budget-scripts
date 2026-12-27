@@ -79,7 +79,8 @@ describe("expenses filter settings", () => {
       filter: "incomplete",
       search: "",
       sort: "date-desc",
-      details: "any",
+      envelopes: [],
+      missing: [],
     });
   });
 
@@ -92,7 +93,8 @@ describe("expenses filter settings", () => {
       filter: "issues",
       search: "aldi",
       sort: "date-desc",
-      details: "any",
+      envelopes: [],
+      missing: [],
     });
     const keys = Object.keys(localStorage).filter((k) => k.includes("ilter"));
     expect(keys).toEqual(["budget.expensesFilter"]);
@@ -112,7 +114,8 @@ describe("expenses filter settings", () => {
       filter: "incomplete",
       search: "",
       sort: "date-desc",
-      details: "any",
+      envelopes: [],
+      missing: [],
     });
     setExpensesFilterSettings({ search: "x" });
     expect(
@@ -151,7 +154,8 @@ describe("expenses sort preference", () => {
       filter: "all",
       search: "x",
       sort: "date-desc",
-      details: "any",
+      envelopes: [],
+      missing: [],
     });
   });
   it("round-trips a sort and ignores an unknown one", async () => {
