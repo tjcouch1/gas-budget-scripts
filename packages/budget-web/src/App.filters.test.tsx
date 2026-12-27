@@ -74,7 +74,8 @@ async function ticked(user: ReturnType<typeof userEvent.setup>) {
   await closePanel(user);
   return labels;
 }
-const DEFAULT_NAME = "Filter & sort, sorted by Date (newest first)";
+const DEFAULT_NAME = "Filter & sort";
+const SHEET_NAME = "Filter & sort, sorted by Sheet order";
 
 describe("the Filter & sort panel", () => {
   it("replaces the two selects with one button that opens the panel", async () => {
@@ -159,26 +160,27 @@ describe("the Filter & sort panel", () => {
 
   it("is an icon-only button named for the sort and the filters", async () => {
     const { user } = await setup();
-    // A fresh install: the default sort counts
+    // A fresh install: the default sort does not count
     expect(trigger()).toHaveAccessibleName(DEFAULT_NAME);
     expect(trigger()).toHaveAttribute("title", DEFAULT_NAME);
-    expect(trigger()).toHaveTextContent(/^1$/);
+    expect(trigger()).toHaveTextContent(/^$/);
     expect(trigger()).not.toHaveClass("ring-teal-600!");
     await user.click(trigger());
     await user.click(box("Envelope", "Groceries"));
     expect(trigger()).toHaveAccessibleName(`${DEFAULT_NAME}, 1 filter active`);
     await user.click(box("Missing", "Cost"));
     expect(trigger()).toHaveAccessibleName(`${DEFAULT_NAME}, 2 filters active`);
-    expect(trigger()).toHaveTextContent(/^3$/);
+    expect(trigger()).toHaveTextContent(/^2$/);
     expect(trigger()).toHaveClass("ring-teal-600!");
     await user.selectOptions(sortSelect(), "sheet");
-    expect(trigger()).toHaveAccessibleName("Filter & sort, 2 filters active");
-    expect(trigger()).toHaveTextContent(/^2$/);
+    expect(trigger()).toHaveAccessibleName(`${SHEET_NAME}, 2 filters active`);
+    expect(trigger()).toHaveTextContent(/^3$/);
     await user.click(
       within(panel()).getByRole("button", { name: "Clear filters" }),
     );
-    expect(trigger()).toHaveAccessibleName("Filter & sort");
-    expect(trigger()).toHaveTextContent(/^$/);
+    expect(trigger()).toHaveAccessibleName(SHEET_NAME);
+    expect(trigger()).toHaveTextContent(/^1$/);
+    expect(trigger()).not.toHaveClass("ring-teal-600!");
   });
 
   it("lists nothing about the filters outside the panel", async () => {

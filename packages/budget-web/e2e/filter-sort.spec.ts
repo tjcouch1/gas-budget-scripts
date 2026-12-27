@@ -77,9 +77,9 @@ test.describe("filter and sort panel on a phone", () => {
 
     // Icon only: as tall as the search box, which takes the rest of the row
     await expect(trigger(page)).toHaveAccessibleName(
-      "Filter & sort, sorted by Date (newest first), 2 filters active",
+      "Filter & sort, 2 filters active",
     );
-    await expect(trigger(page)).toHaveText("3");
+    await expect(trigger(page)).toHaveText("2");
     const button = (await trigger(page).boundingBox())!;
     const search = (await page.getByLabel("Search").boundingBox())!;
     expect(button.height).toBe(search.height);

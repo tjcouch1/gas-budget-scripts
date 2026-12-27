@@ -470,9 +470,9 @@ export function ExpensesView({
     ...new Set([...listedEnvelopes, ...filters.envelopes]),
   ].filter((name) => name !== "");
   const activeCount = filters.envelopes.length + filters.missing.length;
-  // Any sort but sheet order counts too, and is named: the button is all that shows it
+  // Any sort but the default (newest first) counts too, and is named: the button is all that shows it
   const sortLabel =
-    sort === "sheet" ? null : SORTS.find((x) => x.id === sort)?.label;
+    sort === "date-desc" ? null : SORTS.find((x) => x.id === sort)?.label;
   const badge = activeCount + (sortLabel ? 1 : 0);
   const buttonName = [
     "Filter & sort",
