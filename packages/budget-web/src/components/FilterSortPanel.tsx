@@ -1,6 +1,5 @@
 import type { ReactNode, RefObject } from "react";
 import {
-  MISSING_FIELD_LABEL,
   MISSING_FILTERS,
   NO_ENVELOPE,
   NO_FILTERS,
@@ -70,7 +69,7 @@ export function FilterSortPanel({
   anchorRef: RefObject<HTMLButtonElement | null>;
   sort: SortId;
   onSort: (sort: SortId) => void;
-  /** Envelope names in sheet order ("No envelope" is added first). */
+  /** Envelope names in sheet order ("No selection" is added first). */
   envelopes: string[];
   filters: RowFilters;
   onFilters: (filters: RowFilters) => void;
@@ -123,7 +122,7 @@ export function FilterSortPanel({
         {[NO_ENVELOPE, ...envelopes].map((name) => (
           <Check
             key={name}
-            label={name === NO_ENVELOPE ? MISSING_FIELD_LABEL.envelope : name}
+            label={name === NO_ENVELOPE ? "No selection" : name}
             checked={filters.envelopes.includes(name)}
             onChange={(on) =>
               onFilters({

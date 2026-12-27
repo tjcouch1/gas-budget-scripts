@@ -71,7 +71,15 @@ test.describe("filter and sort panel on a phone", () => {
     await envelope(page, "Gas").check();
     const gas = await rows(page).count();
     expect(gas).toBeLessThan(total);
-    await envelope(page, "No envelope").check();
+    await expect(page.getByRole("tab", { name: /^All/ })).toHaveText(
+      /^All \d+ \/ \d+$/,
+    );
+    // Both counts of all three tabs fit without scrolling
+    const tabs = page.getByRole("tablist", { name: "Filter" });
+    expect(
+      await tabs.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await envelope(page, "No selection").check();
     expect(await rows(page).count()).toBeGreaterThan(gas);
     await done.click();
 
@@ -89,12 +97,12 @@ test.describe("filter and sort panel on a phone", () => {
     await page.reload();
     await trigger(page).click();
     await expect(envelope(page, "Gas")).toBeChecked();
-    await envelope(page, "No envelope").uncheck();
+    await envelope(page, "No selection").uncheck();
     await done.click();
     await expect(rows(page)).toHaveCount(gas);
     await trigger(page).click();
     await expect(envelope(page, "Gas")).toBeChecked();
-    await expect(envelope(page, "No envelope")).not.toBeChecked();
+    await expect(envelope(page, "No selection")).not.toBeChecked();
     await panel(page).getByRole("button", { name: "Clear filters" }).click();
     await expect(rows(page)).toHaveCount(total);
   });

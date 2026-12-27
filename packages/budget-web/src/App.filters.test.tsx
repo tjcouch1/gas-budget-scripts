@@ -91,12 +91,12 @@ describe("the Filter & sort panel", () => {
       within(group("Envelope"))
         .getAllByRole("checkbox")
         .map((c) => c.closest("label")!.textContent),
-    ).toEqual(["No envelope", "Groceries", "Gas"]);
+    ).toEqual(["No selection", "Groceries", "Gas"]);
     expect(
       within(group("Missing"))
         .getAllByRole("checkbox")
         .map((c) => c.closest("label")!.textContent),
-    ).toEqual(["Cost", "Name", "Date", "Paid with"]);
+    ).toEqual(["Envelope", "Cost", "Name", "Date", "Paid with"]);
     expect(sortSelect()).toHaveValue("date-desc");
     expect(within(sortSelect()).getAllByRole("option")).toHaveLength(9);
     expect(within(panel()).queryByRole("radio")).toBeNull();
@@ -125,7 +125,7 @@ describe("the Filter & sort panel", () => {
     expect(panel()).toHaveTextContent("4 matching transactions");
     await user.click(box("Envelope", "Groceries"));
     expect(names()).toEqual(["(no name)", "Lidl"]);
-    await user.click(box("Envelope", "No envelope"));
+    await user.click(box("Envelope", "No selection"));
     expect(names()).toEqual(["Aldi", "(no name)", "Lidl"]);
     await user.click(box("Missing", "Name"));
     expect(names()).toEqual(["(no name)"]);
@@ -138,6 +138,53 @@ describe("the Filter & sort panel", () => {
       envelopes: ["Groceries", ""],
       missing: ["name", "paidWith"],
     });
+  });
+
+  it("Missing: Envelope combines with the other missing fields as alternatives", async () => {
+    const { user } = await setup();
+    await user.click(tab(/^All/));
+    await user.click(trigger());
+    await user.click(box("Missing", "Envelope"));
+    expect(names()).toEqual(["Aldi"]);
+    await user.click(box("Missing", "Paid with"));
+    expect(names()).toEqual(["Aldi", "Lidl"]);
+    // Unlike the Envelope group, which must match as well
+    await user.click(box("Envelope", "Groceries"));
+    expect(names()).toEqual(["Lidl"]);
+    expect(stored()).toMatchObject({ missing: ["envelope", "paidWith"] });
+  });
+
+  it("shows on every tab how many of its transactions the search and filters match", async () => {
+    const { user } = await setup([
+      ...ROWS,
+      makeRow(4, { name: "Noted", envelope: "Gas", note: "check" }),
+    ]);
+    const tabs = () =>
+      screen.getAllByRole("tab").map((t) => t.textContent!.trim());
+    expect(tabs()).toEqual(["Incomplete 3", "All 5", "Errors/Notes 1"]);
+    await user.click(trigger());
+    await user.click(box("Envelope", "Gas"));
+    expect(tabs()).toEqual([
+      "Incomplete 0 / 3",
+      "All 2 / 5",
+      "Errors/Notes 1 / 1",
+    ]);
+    await user.type(screen.getByLabelText("Search"), "shell");
+    expect(tabs()).toEqual([
+      "Incomplete 0 / 3",
+      "All 1 / 5",
+      "Errors/Notes 0 / 1",
+    ]);
+    await user.click(
+      within(panel()).getByRole("button", { name: "Clear filters" }),
+    );
+    expect(tabs()).toEqual([
+      "Incomplete 0 / 3",
+      "All 1 / 5",
+      "Errors/Notes 0 / 1",
+    ]);
+    await user.clear(screen.getByLabelText("Search"));
+    expect(tabs()).toEqual(["Incomplete 3", "All 5", "Errors/Notes 1"]);
   });
 
   it("clears the filters but not the sort", async () => {
