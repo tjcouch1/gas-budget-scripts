@@ -34,11 +34,13 @@ test.describe("finding rows that lack something", () => {
     await expect(blank).toHaveCount(1);
     await expect(other).toHaveCount(0);
     await page.reload();
-    const chip = page.getByRole("button", { name: "Remove filter No name" });
     await expect(blank).toHaveCount(1);
     await expect(other).toHaveCount(0);
-    await chip.click();
-    await expect(chip).toHaveCount(0);
+    await page.getByRole("button", { name: /^Filter & sort/ }).click();
+    const box = page.getByRole("checkbox", { name: "Name", exact: true });
+    await expect(box).toBeChecked();
+    await box.uncheck();
+    await page.getByRole("button", { name: "Done" }).click();
     await expect(other).toHaveCount(1);
   });
 });
@@ -57,9 +59,13 @@ test.describe("tapping an envelope", () => {
       .getByRole("listitem")
       .filter({ has: page.getByTestId("remain-Gas") })
       .click({ position: { x: 12, y: 50 } });
+    const filterButton = page.getByRole("button", { name: /^Filter & sort/ });
+    await expect(filterButton).toHaveAccessibleName(/1 filter active$/);
+    await filterButton.click();
     await expect(
-      page.getByRole("button", { name: /^Remove filter / }),
-    ).toHaveAccessibleName("Remove filter Gas");
+      page.getByRole("checkbox", { name: "Gas", exact: true }),
+    ).toBeChecked();
+    await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByRole("tab", { name: /^All/ })).toHaveAttribute(
       "aria-selected",
       "true",

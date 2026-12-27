@@ -48,7 +48,7 @@ test.describe("filter and sort panel on a wide screen", () => {
 });
 
 test.describe("filter and sort panel on a phone", () => {
-  test("is a bottom drawer with several filters, chips, and a choice that survives reload", async ({
+  test("is a bottom drawer with several filters and a choice that survives reload", async ({
     page,
     sheetName,
   }) => {
@@ -75,16 +75,22 @@ test.describe("filter and sort panel on a phone", () => {
     expect(await rows(page).count()).toBeGreaterThan(gas);
     await done.click();
 
-    await expect(
-      page.getByRole("button", { name: "Filter & sort, 2 filters active" }),
-    ).toBeVisible();
+    // Icon only: as tall as the search box, which takes the rest of the row
+    await expect(trigger(page)).toHaveAccessibleName(
+      "Filter & sort, sorted by Date (newest first), 2 filters active",
+    );
+    await expect(trigger(page)).toHaveText("3");
+    const button = (await trigger(page).boundingBox())!;
+    const search = (await page.getByLabel("Search").boundingBox())!;
+    expect(button.height).toBe(search.height);
+    expect(button.y).toBe(search.y);
+    expect(button.width).toBeLessThan(80);
+
     await page.reload();
-    await expect(
-      page.getByRole("button", { name: "Remove filter Gas" }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Remove filter No envelope" })
-      .click();
+    await trigger(page).click();
+    await expect(envelope(page, "Gas")).toBeChecked();
+    await envelope(page, "No envelope").uncheck();
+    await done.click();
     await expect(rows(page)).toHaveCount(gas);
     await trigger(page).click();
     await expect(envelope(page, "Gas")).toBeChecked();

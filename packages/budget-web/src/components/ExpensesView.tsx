@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { EnvelopeRowDto, PayPeriodStateDto } from "@budget/shared";
 import { formatCost, formatShortDate } from "../lib/format.ts";
 import {
-  activeFilters,
   filtersLabel,
   FILTERS,
   groupRows,
@@ -470,9 +469,20 @@ export function ExpensesView({
   const filterEnvelopes = [
     ...new Set([...listedEnvelopes, ...filters.envelopes]),
   ].filter((name) => name !== "");
-  const chips = activeFilters(filters);
+  const activeCount = filters.envelopes.length + filters.missing.length;
+  // Any sort but sheet order counts too, and is named: the button is all that shows it
   const sortLabel =
-    sort === "date-desc" ? null : SORTS.find((x) => x.id === sort)?.label;
+    sort === "sheet" ? null : SORTS.find((x) => x.id === sort)?.label;
+  const badge = activeCount + (sortLabel ? 1 : 0);
+  const buttonName = [
+    "Filter & sort",
+    sortLabel ? `sorted by ${sortLabel}` : "",
+    activeCount
+      ? `${activeCount} ${activeCount === 1 ? "filter" : "filters"} active`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
   const matching = rows.filter(
     (r) => !r.synthetic && matchesView(r, filter, query, filters),
   ).length;
@@ -549,69 +559,43 @@ export function ExpensesView({
           />
           <Button
             ref={panelButton}
-            className={`flex shrink-0 items-center gap-2 ${
-              chips.length ? "ring-2! ring-teal-600!" : ""
+            // The ring marks filters that hide rows; a sort alone only counts in the badge
+            className={`relative flex shrink-0 items-center gap-1 px-3! ${
+              activeCount ? "ring-2! ring-teal-600!" : ""
             }`}
-            aria-label={
-              chips.length
-                ? `Filter & sort, ${chips.length} ${chips.length === 1 ? "filter" : "filters"} active`
-                : "Filter & sort"
-            }
+            aria-label={buttonName}
+            title={buttonName}
             aria-haspopup="dialog"
             aria-expanded={panelOpen}
             aria-controls={panelOpen ? panelId : undefined}
             onClick={() => setPanelOpen(true)}
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              className="size-4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <path d="M4 6h16M7 12h10M10 18h4" />
-            </svg>
-            Filter &amp; sort
-            {chips.length > 0 && (
-              <span className="min-w-5 rounded-full bg-teal-700 px-1 text-xs leading-5 text-white">
-                {chips.length}
+            {/* Funnel (filter) and up/down arrows (sort) */}
+            {[
+              "M3 5h18l-7 8v6l-4 2v-8z",
+              "M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4",
+            ].map((d) => (
+              <svg
+                key={d}
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="size-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d={d} />
+              </svg>
+            ))}
+            {badge > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-teal-700 px-1 text-xs leading-5 text-white">
+                {badge}
               </span>
             )}
           </Button>
         </div>
-        {(chips.length > 0 || sortLabel) && (
-          <div className="no-scrollbar flex gap-2 overflow-x-auto sm:flex-wrap">
-            {sortLabel && (
-              <button
-                type="button"
-                aria-label={`Sorted by ${sortLabel}. Change sort`}
-                className="min-h-11 shrink-0 rounded-full px-3 text-sm text-slate-600 ring-1 ring-inset ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
-                onClick={() => setPanelOpen(true)}
-              >
-                <span aria-hidden="true">⇅ </span>
-                {sortLabel}
-              </button>
-            )}
-            {chips.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                aria-label={`Remove filter ${chip.label}`}
-                className="flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-teal-50 px-3 text-sm font-medium text-teal-900 ring-1 ring-inset ring-teal-600 dark:bg-teal-950 dark:text-teal-200"
-                onClick={() => {
-                  setFilters(chip.without);
-                  // The chip is gone: keep keyboard focus nearby
-                  panelButton.current?.focus();
-                }}
-              >
-                <span className="max-w-48 truncate">{chip.label}</span>
-                <span aria-hidden="true">×</span>
-              </button>
-            ))}
-          </div>
-        )}
         <div
           className="flex gap-2 overflow-x-auto"
           role="tablist"
@@ -689,7 +673,7 @@ export function ExpensesView({
             ? dateBounds
               ? "No transactions dated in this month."
               : "No transactions in this pay period yet."
-            : chips.length > 0
+            : activeCount > 0
               ? `Nothing matches. Filters: ${filtersLabel(filters)}.`
               : filter === "incomplete" && !query
                 ? "Nothing is incomplete."

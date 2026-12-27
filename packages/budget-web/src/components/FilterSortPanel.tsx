@@ -8,40 +8,7 @@ import {
   type RowFilters,
   type SortId,
 } from "../lib/rows.ts";
-import { Button, Dialog } from "./ui.tsx";
-
-/** The sorts as field rows with one pill per direction; "sheet" stands alone. */
-const SORT_ROWS: { field: string; choices: [SortId, string][] }[] = [
-  {
-    field: "Date",
-    choices: [
-      ["date-desc", "Newest"],
-      ["date-asc", "Oldest"],
-    ],
-  },
-  {
-    field: "Name",
-    choices: [
-      ["name-asc", "A–Z"],
-      ["name-desc", "Z–A"],
-    ],
-  },
-  {
-    field: "Cost",
-    choices: [
-      ["cost-asc", "Low first"],
-      ["cost-desc", "High first"],
-    ],
-  },
-  {
-    field: "Envelope",
-    choices: [
-      ["envelope-asc", "A–Z"],
-      ["envelope-desc", "Z–A"],
-    ],
-  },
-  { field: "", choices: [["sheet", "Sheet order"]] },
-];
+import { Button, Dialog, inputClass } from "./ui.tsx";
 
 const legendClass =
   "mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400";
@@ -138,33 +105,20 @@ export function FilterSortPanel({
         </div>
       }
     >
-      <fieldset className="min-w-0">
-        <legend className={legendClass}>Sort</legend>
-        <div className="space-y-1">
-          {SORT_ROWS.map((row) => (
-            <div key={row.field} className="flex items-center gap-2">
-              {row.field && (
-                <span className="w-20 shrink-0 text-sm">{row.field}</span>
-              )}
-              {row.choices.map(([value, label]) => (
-                <label key={value} className="relative flex-1 cursor-pointer">
-                  <input
-                    type="radio"
-                    name={`${id}-sort`}
-                    className="peer absolute inset-0 size-full cursor-pointer opacity-0"
-                    aria-label={SORTS.find((x) => x.id === value)?.label}
-                    checked={sort === value}
-                    onChange={() => onSort(value)}
-                  />
-                  <span className="flex min-h-11 items-center justify-center rounded-lg px-2 text-sm ring-1 ring-inset ring-slate-300 peer-checked:bg-teal-700 peer-checked:font-semibold peer-checked:text-white peer-checked:ring-teal-700 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-teal-500 dark:ring-slate-600">
-                    {label}
-                  </span>
-                </label>
-              ))}
-            </div>
+      <label className="block">
+        <span className={`block ${legendClass}`}>Sort</span>
+        <select
+          className={inputClass}
+          value={sort}
+          onChange={(e) => onSort(e.target.value as SortId)}
+        >
+          {SORTS.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.label}
+            </option>
           ))}
-        </div>
-      </fieldset>
+        </select>
+      </label>
       <CheckGroup legend="Envelope">
         {[NO_ENVELOPE, ...envelopes].map((name) => (
           <Check

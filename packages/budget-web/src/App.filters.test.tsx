@@ -61,17 +61,26 @@ const panel = () => screen.getByRole("dialog", { name: "Filter & sort" });
 const group = (name: string) => within(panel()).getByRole("group", { name });
 const box = (groupName: string, name: string) =>
   within(group(groupName)).getByRole("checkbox", { name });
-const chips = () =>
-  screen
-    .queryAllByRole("button", { name: /^Remove filter / })
-    .map((b) => b.getAttribute("aria-label")!.replace("Remove filter ", ""));
+const sortSelect = () =>
+  within(panel()).getByRole("combobox", { name: "Sort" });
+const closePanel = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(within(panel()).getByRole("button", { name: "Done" }));
+/** The labels of the ticked boxes, read by opening the panel. */
+async function ticked(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(trigger());
+  const labels = within(panel())
+    .queryAllByRole("checkbox", { checked: true })
+    .map((c) => c.closest("label")!.textContent);
+  await closePanel(user);
+  return labels;
+}
+const DEFAULT_NAME = "Filter & sort, sorted by Date (newest first)";
 
 describe("the Filter & sort panel", () => {
   it("replaces the two selects with one button that opens the panel", async () => {
     const { user } = await setup();
     expect(screen.queryByRole("combobox", { name: "Sort" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Details" })).toBeNull();
-    expect(trigger()).toHaveAccessibleName("Filter & sort");
     expect(trigger()).toHaveAttribute("aria-expanded", "false");
     await user.click(trigger());
     expect(trigger()).toHaveAttribute("aria-expanded", "true");
@@ -87,10 +96,9 @@ describe("the Filter & sort panel", () => {
         .getAllByRole("checkbox")
         .map((c) => c.closest("label")!.textContent),
     ).toEqual(["Cost", "Name", "Date", "Paid with"]);
-    expect(within(group("Sort")).getAllByRole("radio")).toHaveLength(9);
-    expect(
-      within(group("Sort")).getByRole("radio", { name: "Date (newest first)" }),
-    ).toBeChecked();
+    expect(sortSelect()).toHaveValue("date-desc");
+    expect(within(sortSelect()).getAllByRole("option")).toHaveLength(9);
+    expect(within(panel()).queryByRole("radio")).toBeNull();
   });
 
   it("closes on Escape, Done and outside click, returning focus to the button", async () => {
@@ -134,9 +142,7 @@ describe("the Filter & sort panel", () => {
   it("clears the filters but not the sort", async () => {
     const { user } = await setup();
     await user.click(trigger());
-    await user.click(
-      within(group("Sort")).getByRole("radio", { name: "Name (A-Z)" }),
-    );
+    await user.selectOptions(sortSelect(), "name-asc");
     await user.click(box("Envelope", "Gas"));
     await user.click(box("Missing", "Cost"));
     await user.click(
@@ -151,38 +157,50 @@ describe("the Filter & sort panel", () => {
     });
   });
 
-  it("counts active filters on the button and shows removable chips", async () => {
+  it("is an icon-only button named for the sort and the filters", async () => {
     const { user } = await setup();
-    expect(chips()).toEqual([]);
+    // A fresh install: the default sort counts
+    expect(trigger()).toHaveAccessibleName(DEFAULT_NAME);
+    expect(trigger()).toHaveAttribute("title", DEFAULT_NAME);
+    expect(trigger()).toHaveTextContent(/^1$/);
+    expect(trigger()).not.toHaveClass("ring-teal-600!");
     await user.click(trigger());
     await user.click(box("Envelope", "Groceries"));
+    expect(trigger()).toHaveAccessibleName(`${DEFAULT_NAME}, 1 filter active`);
     await user.click(box("Missing", "Cost"));
-    await user.keyboard("{Escape}");
+    expect(trigger()).toHaveAccessibleName(`${DEFAULT_NAME}, 2 filters active`);
+    expect(trigger()).toHaveTextContent(/^3$/);
+    expect(trigger()).toHaveClass("ring-teal-600!");
+    await user.selectOptions(sortSelect(), "sheet");
     expect(trigger()).toHaveAccessibleName("Filter & sort, 2 filters active");
-    expect(trigger()).toHaveTextContent("2");
-    expect(chips()).toEqual(["Groceries", "No cost"]);
+    expect(trigger()).toHaveTextContent(/^2$/);
     await user.click(
-      screen.getByRole("button", { name: "Remove filter No cost" }),
+      within(panel()).getByRole("button", { name: "Clear filters" }),
     );
-    expect(chips()).toEqual(["Groceries"]);
-    expect(trigger()).toHaveFocus();
-    expect(trigger()).toHaveAccessibleName("Filter & sort, 1 filter active");
-    expect(stored().missing).toEqual([]);
+    expect(trigger()).toHaveAccessibleName("Filter & sort");
+    expect(trigger()).toHaveTextContent(/^$/);
   });
 
-  it("shows a non-default sort, which opens the panel", async () => {
-    const { user } = await setup();
-    const sortChip = () =>
-      screen.queryByRole("button", { name: /^Sorted by / });
-    expect(sortChip()).toBeNull();
-    await user.click(trigger());
-    await user.click(
-      within(group("Sort")).getByRole("radio", { name: "Sheet order" }),
+  it("lists nothing about the filters outside the panel", async () => {
+    localStorage.setItem(
+      "budget.expensesFilter",
+      JSON.stringify({ filter: "all", sort: "name-asc", envelopes: ["Gas"] }),
     );
-    await user.keyboard("{Escape}");
-    expect(sortChip()).toHaveTextContent("Sheet order");
-    await user.click(sortChip()!);
-    expect(panel()).toBeInTheDocument();
+    await setup(ROWS, /Shell/);
+    expect(screen.queryByRole("button", { name: /^Remove filter/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Sorted by/ })).toBeNull();
+  });
+
+  it("widens the list again when a box is unticked", async () => {
+    const { user } = await setup();
+    await user.click(tab(/^All/));
+    await user.click(trigger());
+    await user.click(box("Envelope", "Groceries"));
+    await user.click(box("Missing", "Name"));
+    expect(names()).toEqual(["(no name)"]);
+    await user.click(box("Missing", "Name"));
+    expect(names()).toEqual(["(no name)", "Lidl"]);
+    expect(stored()).toMatchObject({ envelopes: ["Groceries"], missing: [] });
   });
 
   it("is named in the empty-list message", async () => {
@@ -205,7 +223,7 @@ describe("the Filter & sort panel", () => {
     expect(
       await screen.findByText("Nothing matches. Filters: Vacation."),
     ).toBeInTheDocument();
-    expect(chips()).toEqual(["Vacation"]);
+    expect(trigger()).toHaveAccessibleName(`${DEFAULT_NAME}, 1 filter active`);
     await userEvent.click(trigger());
     expect(box("Envelope", "Vacation")).toBeChecked();
   });
@@ -216,7 +234,7 @@ describe("the Filter & sort panel", () => {
     await user.click(box("Missing", "Paid with"));
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Show in All" }));
-    expect(chips()).toEqual([]);
+    expect(await ticked(user)).toEqual([]);
     expect(tab(/^All/)).toHaveAttribute("aria-selected", "true");
   });
 });
@@ -228,9 +246,9 @@ describe("tapping an envelope", () => {
     await context.user.click(screen.getByRole("button", { name: "Envelopes" }));
     return context;
   };
-  const expectFiltered = async () => {
-    await screen.findByRole("button", { name: "Remove filter Groceries" });
-    expect(chips()).toEqual(["Groceries"]);
+  const expectFiltered = async (user: ReturnType<typeof userEvent.setup>) => {
+    await screen.findByRole("button", { name: /1 filter active$/ });
+    expect(await ticked(user)).toEqual(["Groceries"]);
     expect(tab(/^All/)).toHaveAttribute("aria-selected", "true");
     expect(screen.getByLabelText("Search")).toHaveValue("");
     expect(names()).toEqual(["(no name)", "Lidl"]);
@@ -244,7 +262,7 @@ describe("tapping an envelope", () => {
     await user.click(
       screen.getByRole("button", { name: "Show Groceries transactions" }),
     );
-    await expectFiltered();
+    await expectFiltered(user);
   });
 
   it("replaces any other filters with just that envelope", async () => {
@@ -259,7 +277,7 @@ describe("tapping an envelope", () => {
         name: "Show Groceries transactions",
       }),
     );
-    await expectFiltered();
+    await expectFiltered(user);
     expect(stored()).toMatchObject({ envelopes: ["Groceries"], missing: [] });
   });
 
@@ -271,7 +289,7 @@ describe("tapping an envelope", () => {
     await user.click(
       screen.getByRole("button", { name: "Show Groceries transactions" }),
     );
-    await expectFiltered();
+    await expectFiltered(user);
   });
 
   it("uses the selected pay period even after a range was chosen", async () => {

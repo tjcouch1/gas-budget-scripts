@@ -17,17 +17,15 @@ test.describe("expenses sort", () => {
     const openPanel = () =>
       page.getByRole("button", { name: /^Filter & sort/ }).click();
     const done = () => page.getByRole("button", { name: "Done" }).click();
-    const radio = (name: string) => page.getByRole("radio", { name });
-    // The radio is visually hidden: tap its label, as a person does
-    const choose = async (name: string) => {
+    const sort = page.getByRole("combobox", { name: "Sort" });
+    const choose = async (value: string) => {
       await openPanel();
-      await page.locator("label", { has: radio(name) }).click();
-      await expect(radio(name)).toBeChecked();
+      await sort.selectOption(value);
       await done();
     };
     // Default: date, newest first (same-day rows keep sheet order)
     await openPanel();
-    await expect(radio("Date (newest first)")).toBeChecked();
+    await expect(sort).toHaveValue("date-desc");
     await done();
     const newest = await names(page);
     expect(newest.slice(0, 3)).toEqual([
@@ -37,7 +35,7 @@ test.describe("expenses sort", () => {
     ]);
 
     // Sheet order is still an option: the Fake Mart split group is first, its children right below it
-    await choose("Sheet order");
+    await choose("sheet");
     const sheetOrder = await names(page);
     expect(sheetOrder.slice(0, 3)).toEqual([
       "Fake Mart |",
@@ -45,7 +43,7 @@ test.describe("expenses sort", () => {
       "Fake Mart | Birthday card",
     ]);
 
-    await choose("Name (A-Z)");
+    await choose("name-asc");
     const sorted = await names(page);
     expect(sorted[0]).toBe("Cafe Refund");
     const parent = sorted.findIndex((n) => n.startsWith("Fake Mart"));
@@ -66,7 +64,7 @@ test.describe("expenses sort", () => {
 
     await page.reload();
     await openPanel();
-    await expect(radio("Name (A-Z)")).toBeChecked();
+    await expect(sort).toHaveValue("name-asc");
   });
 });
 

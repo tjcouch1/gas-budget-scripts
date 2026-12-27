@@ -128,35 +128,14 @@ export function parseRowFilters(stored: Record<string, unknown>): RowFilters {
   };
 }
 
-/** One entry per checked box: its label, and the filters without it. */
-export function activeFilters(
-  filters: RowFilters,
-): { key: string; label: string; without: RowFilters }[] {
-  return [
-    ...filters.envelopes.map((name) => ({
-      key: `envelope:${name}`,
-      label: name === NO_ENVELOPE ? MISSING_FIELD_LABEL.envelope : name,
-      without: {
-        ...filters,
-        envelopes: filters.envelopes.filter((x) => x !== name),
-      },
-    })),
-    ...filters.missing.map((field) => ({
-      key: `missing:${field}`,
-      label: MISSING_FIELD_LABEL[field],
-      without: {
-        ...filters,
-        missing: filters.missing.filter((x) => x !== field),
-      },
-    })),
-  ];
-}
-
 /** The filters in words: "Gas or Home; and No cost". */
 export function filtersLabel(filters: RowFilters): string {
-  const labels = activeFilters(filters).map((f) => f.label);
-  const split = filters.envelopes.length;
-  return [labels.slice(0, split), labels.slice(split)]
+  return [
+    filters.envelopes.map((name) =>
+      name === NO_ENVELOPE ? MISSING_FIELD_LABEL.envelope : name,
+    ),
+    filters.missing.map((field) => MISSING_FIELD_LABEL[field]),
+  ]
     .filter((group) => group.length > 0)
     .map((group) => group.join(" or "))
     .join("; and ");

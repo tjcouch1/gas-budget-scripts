@@ -194,26 +194,25 @@ describe("the import notice and its rows", () => {
     return context;
   }
 
-  const chip = (name: string) =>
-    screen.queryByRole("button", { name: `Remove filter ${name}` });
+  const filterButton = () =>
+    screen.getByRole("button", { name: /^Filter & sort/ });
 
   it("Show in All from the notice clears the filters", async () => {
     window.location.hash = "#/expenses";
     await showOlderInAll();
-    expect(chip("No date")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: /^Filter & sort/ }),
-    ).toHaveAccessibleName("Filter & sort");
+    expect(filterButton()).not.toHaveAccessibleName(/active/);
   });
 
   it("a handled Show in All does not reset the filters when returning to Expenses", async () => {
     window.location.hash = "#/expenses";
     const { user } = await showOlderInAll();
-    await user.click(screen.getByRole("button", { name: /^Filter & sort/ }));
+    await user.click(filterButton());
     await user.click(screen.getByRole("checkbox", { name: "Gas" }));
     await user.click(screen.getByRole("button", { name: "Done" }));
     await user.click(screen.getByRole("button", { name: "Envelopes" }));
     await user.click(screen.getByRole("button", { name: "Expenses" }));
-    expect(chip("Gas")).toBeInTheDocument();
+    expect(filterButton()).toHaveAccessibleName(/1 filter active$/);
+    await user.click(filterButton());
+    expect(screen.getByRole("checkbox", { name: "Gas" })).toBeChecked();
   });
 });

@@ -153,18 +153,17 @@ describe("sorting", () => {
       (el) => el.querySelector(".font-medium")?.textContent,
     );
 
-  /** Opens the panel, runs the check on a sort choice, and closes it */
-  async function sortRadio(
+  /** Opens the panel, acts on its Sort dropdown, and closes it */
+  async function sortSelect(
     user: ReturnType<typeof userEvent.setup>,
-    name: string,
-    act: (radio: HTMLElement) => unknown,
+    act: (select: HTMLElement) => unknown,
   ) {
     await user.click(screen.getByRole("button", { name: /^Filter & sort/ }));
-    await act(screen.getByRole("radio", { name }));
+    await act(screen.getByRole("combobox", { name: "Sort" }));
     await user.click(screen.getByRole("button", { name: "Done" }));
   }
 
-  it("lists rows newest first by default, with that sort checked", async () => {
+  it("lists rows newest first by default, with that sort selected", async () => {
     localStorage.setItem(
       "budget.expensesFilter",
       JSON.stringify({ filter: "all" }),
@@ -178,9 +177,7 @@ describe("sorting", () => {
       ]),
     );
     expect(names()).toEqual(["No date", "New", "Mid", "Old"]);
-    await sortRadio(user, "Date (newest first)", (r) =>
-      expect(r).toBeChecked(),
-    );
+    await sortSelect(user, (x) => expect(x).toHaveValue("date-desc"));
   });
 
   it("keeps sheet order when the user chose it", async () => {
@@ -195,7 +192,7 @@ describe("sorting", () => {
       ]),
     );
     expect(names()).toEqual(["Old", "New"]);
-    await sortRadio(user, "Sheet order", (r) => expect(r).toBeChecked());
+    await sortSelect(user, (x) => expect(x).toHaveValue("sheet"));
   });
 
   it("sorts by the chosen option, keeping split children together, and remembers it", async () => {
@@ -204,9 +201,9 @@ describe("sorting", () => {
       JSON.stringify({ filter: "all" }),
     );
     const { user } = setup(state());
-    await sortRadio(user, "Name (A-Z)", (r) => user.click(r));
+    await sortSelect(user, (x) => user.selectOptions(x, "name-asc"));
     expect(names()).toEqual(["Apple", "banana", "Target | a", "Target | b"]);
-    await sortRadio(user, "Name (Z-A)", (r) => user.click(r));
+    await sortSelect(user, (x) => user.selectOptions(x, "name-desc"));
     expect(names()).toEqual(["Target | a", "Target | b", "banana", "Apple"]);
     expect(
       JSON.parse(localStorage.getItem("budget.expensesFilter")!).sort,
