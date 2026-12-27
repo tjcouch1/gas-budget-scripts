@@ -91,6 +91,16 @@ async function setup(cacheStore = new MemoryKeyValueStore()) {
   return { sent, user: userEvent.setup(), cacheStore };
 }
 
+/** The named row once its pay period loaded (until then a placeholder shows the name) */
+const findRow = (container: HTMLElement, name: string) =>
+  waitFor(() => {
+    const row = within(container)
+      .getByText(name)
+      .closest<HTMLElement>("[data-row-key]");
+    if (!row) throw new Error(`${name} is still loading`);
+    return row;
+  });
+
 describe("the import notice and its rows", () => {
   it("opens the imported rows from the notice, which stays until dismissed", async () => {
     const { user } = await setup();
@@ -142,9 +152,7 @@ describe("the import notice and its rows", () => {
       await screen.findByRole("button", { name: "Imported 2 receipts." }),
     );
     const dialog = screen.getByRole("dialog", { name: "Imported receipts" });
-    const olderRow = (
-      await within(dialog).findByText("Older shop")
-    ).closest<HTMLElement>("[data-row-key]")!;
+    const olderRow = await findRow(dialog, "Older shop");
     await user.click(
       within(olderRow).getByRole("button", { name: "Show in All" }),
     );
@@ -156,9 +164,11 @@ describe("the import notice and its rows", () => {
         OLDER,
       ),
     );
-    expect(
-      sent.some((s) => s.action === "getState" && s.sheetName === OLDER),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        sent.some((s) => s.action === "getState" && s.sheetName === OLDER),
+      ).toBe(true),
+    );
     expect(screen.getByRole("tab", { name: /^All/ })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -184,9 +194,7 @@ describe("the import notice and its rows", () => {
       await screen.findByRole("button", { name: "Imported 2 receipts." }),
     );
     const dialog = screen.getByRole("dialog", { name: "Imported receipts" });
-    const olderRow = (
-      await within(dialog).findByText("Older shop")
-    ).closest<HTMLElement>("[data-row-key]")!;
+    const olderRow = await findRow(dialog, "Older shop");
     await user.click(
       within(olderRow).getByRole("button", { name: "Show in All" }),
     );
