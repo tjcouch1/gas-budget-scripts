@@ -79,53 +79,90 @@ export function matchesSearch(row: ViewRow, query: string): boolean {
   );
 }
 
-/** The "Details" filter: rows lacking a field, or rows of one envelope. */
-export type DetailsFilter =
-  "any" | `missing:${MissingField}` | `envelope:${string}`;
+/** Fields the Missing checkboxes offer; a missing envelope is an Envelope choice instead. */
+export type MissingFilter = Exclude<MissingField, "envelope">;
 
-export const MISSING_FILTERS: {
-  id: `missing:${MissingField}`;
-  label: string;
-}[] = [
-  { id: "missing:envelope", label: "Missing envelope" },
-  { id: "missing:cost", label: "Missing cost" },
-  { id: "missing:name", label: "Missing name" },
-  { id: "missing:date", label: "Missing date" },
-  { id: "missing:paidWith", label: "Missing paid with" },
+export const MISSING_FILTERS: { id: MissingFilter; label: string }[] = [
+  { id: "cost", label: "Cost" },
+  { id: "name", label: "Name" },
+  { id: "date", label: "Date" },
+  { id: "paidWith", label: "Paid with" },
 ];
 
-/** A stored or chosen value as a details filter; "any" for anything unknown. */
-export function parseDetailsFilter(value: unknown): DetailsFilter {
-  if (typeof value !== "string") return "any";
-  if (value.startsWith("envelope:") && value.length > "envelope:".length)
-    return value as DetailsFilter;
-  return MISSING_FILTERS.find((f) => f.id === value)?.id ?? "any";
+/** The "No envelope" entry among the chosen envelopes (no envelope has an empty name). */
+export const NO_ENVELOPE = "";
+
+/** The checkbox filters. A group with nothing checked does not narrow the list. */
+export interface RowFilters {
+  envelopes: string[];
+  missing: MissingFilter[];
 }
 
-export function detailsLabel(details: DetailsFilter): string {
-  if (details.startsWith("envelope:"))
-    return `Envelope ${details.slice("envelope:".length)}`;
-  return MISSING_FILTERS.find((f) => f.id === details)?.label ?? "Any";
+export const NO_FILTERS: RowFilters = { envelopes: [], missing: [] };
+
+/** The stored form of the single "Details" choice this replaced. */
+function migrateDetails(details: unknown): RowFilters {
+  if (typeof details !== "string") return NO_FILTERS;
+  if (details === "missing:envelope")
+    return { envelopes: [NO_ENVELOPE], missing: [] };
+  if (details.startsWith("envelope:")) {
+    const name = details.slice("envelope:".length);
+    return name ? { envelopes: [name], missing: [] } : NO_FILTERS;
+  }
+  const field = MISSING_FILTERS.find((f) => details === `missing:${f.id}`);
+  return field ? { envelopes: [], missing: [field.id] } : NO_FILTERS;
 }
 
-export function matchesDetails(row: ViewRow, details: DetailsFilter): boolean {
-  if (details === "any") return true;
-  if (details.startsWith("envelope:"))
-    return row.envelope === details.slice("envelope:".length);
-  return missingFields(row).some((f) => details === `missing:${f}`);
+/** The filters in a stored settings object, tolerating anything. */
+export function parseRowFilters(stored: Record<string, unknown>): RowFilters {
+  const { envelopes, missing, details } = stored;
+  if (envelopes === undefined && missing === undefined)
+    return migrateDetails(details);
+  const unique = (value: unknown): unknown[] =>
+    Array.isArray(value) ? [...new Set<unknown>(value)] : [];
+  return {
+    envelopes: unique(envelopes).filter((x) => typeof x === "string"),
+    missing: unique(missing).filter((x): x is MissingFilter =>
+      MISSING_FILTERS.some((f) => f.id === x),
+    ),
+  };
 }
 
-/** The tab, the search text and the details filter, all on the same row. */
+/** The filters in words: "Gas or Home; and No cost". */
+export function filtersLabel(filters: RowFilters): string {
+  return [
+    filters.envelopes.map((name) =>
+      name === NO_ENVELOPE ? MISSING_FIELD_LABEL.envelope : name,
+    ),
+    filters.missing.map((field) => MISSING_FIELD_LABEL[field]),
+  ]
+    .filter((group) => group.length > 0)
+    .map((group) => group.join(" or "))
+    .join("; and ");
+}
+
+/** Any checked envelope, AND lacking any checked field. */
+export function matchesRowFilters(row: ViewRow, filters: RowFilters): boolean {
+  const { envelopes, missing } = filters;
+  const envelope = row.envelope.trim() === "" ? NO_ENVELOPE : row.envelope;
+  if (envelopes.length > 0 && !envelopes.includes(envelope)) return false;
+  return (
+    missing.length === 0 ||
+    missingFields(row).some((f) => (missing as MissingField[]).includes(f))
+  );
+}
+
+/** The tab, the search text and the checkbox filters, all on the same row. */
 export function matchesView(
   row: ViewRow,
   filter: FilterId,
   query: string,
-  details: DetailsFilter = "any",
+  filters: RowFilters = NO_FILTERS,
 ): boolean {
   return (
     matchesFilter(row, filter) &&
     matchesSearch(row, query) &&
-    matchesDetails(row, details)
+    matchesRowFilters(row, filters)
   );
 }
 
@@ -144,7 +181,7 @@ export function groupRows(
   query: string,
   /** Rows that stay listed even when they no longer match (e.g. just categorized, still saving). */
   keep: (row: ViewRow) => boolean = () => false,
-  details: DetailsFilter = "any",
+  filters: RowFilters = NO_FILTERS,
 ): RowGroup[] {
   const groups: RowGroup[] = [];
   for (const row of rows) {
@@ -160,7 +197,7 @@ export function groupRows(
     }
   }
   return groups.filter((g) =>
-    g.rows.some((r) => keep(r) || matchesView(r, filter, query, details)),
+    g.rows.some((r) => keep(r) || matchesView(r, filter, query, filters)),
   );
 }
 

@@ -8,8 +8,6 @@ import {
   test,
 } from "./helpers.ts";
 
-const detailsSelect = { name: "Details", exact: true } as const;
-
 test.describe("finding rows that lack something", () => {
   test("finds a blank name by its placeholder and by the Details filter", async ({
     page,
@@ -27,14 +25,22 @@ test.describe("finding rows that lack something", () => {
     await expect(other).toHaveCount(0);
     await page.getByLabel("Search").fill("");
 
-    const details = page.getByRole("combobox", detailsSelect);
-    await details.selectOption("missing:name");
+    await page.getByRole("button", { name: /^Filter & sort/ }).click();
+    await page
+      .getByRole("group", { name: "Missing" })
+      .getByRole("checkbox", { name: "Name" })
+      .check();
+    await page.getByRole("button", { name: "Done" }).click();
     await expect(blank).toHaveCount(1);
     await expect(other).toHaveCount(0);
     await page.reload();
-    await expect(details).toHaveValue("missing:name");
-    await page.getByRole("button", { name: "Clear details filter" }).click();
-    await expect(details).toHaveValue("any");
+    await expect(blank).toHaveCount(1);
+    await expect(other).toHaveCount(0);
+    await page.getByRole("button", { name: /^Filter & sort/ }).click();
+    const box = page.getByRole("checkbox", { name: "Name", exact: true });
+    await expect(box).toBeChecked();
+    await box.uncheck();
+    await page.getByRole("button", { name: "Done" }).click();
     await expect(other).toHaveCount(1);
   });
 });
@@ -53,9 +59,13 @@ test.describe("tapping an envelope", () => {
       .getByRole("listitem")
       .filter({ has: page.getByTestId("remain-Gas") })
       .click({ position: { x: 12, y: 50 } });
-    await expect(page.getByRole("combobox", detailsSelect)).toHaveValue(
-      "envelope:Gas",
-    );
+    const filterButton = page.getByRole("button", { name: /^Filter & sort/ });
+    await expect(filterButton).toHaveAccessibleName(/1 filter active$/);
+    await filterButton.click();
+    await expect(
+      page.getByRole("checkbox", { name: "Gas", exact: true }),
+    ).toBeChecked();
+    await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByRole("tab", { name: /^All/ })).toHaveAttribute(
       "aria-selected",
       "true",

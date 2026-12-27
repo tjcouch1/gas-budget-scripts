@@ -1,22 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { EnvelopeRowDto, PayPeriodStateDto } from "@budget/shared";
 import { formatCost, formatShortDate } from "../lib/format.ts";
 import {
-  detailsLabel,
+  filtersLabel,
   FILTERS,
   groupRows,
   matchesFilter,
   matchesView,
-  MISSING_FILTERS,
+  NO_FILTERS,
   NO_NAME,
-  parseDetailsFilter,
   MISSING_FIELD_LABEL,
   missingFields,
   orderEnvelopeOptions,
   SORTS,
   sortGroups,
-  type DetailsFilter,
   type FilterId,
+  type RowFilters,
   type SortId,
   type ViewRow,
 } from "../lib/rows.ts";
@@ -32,6 +31,7 @@ import { useLiveEnvelopes } from "../sync/envelopes.ts";
 import { buildViewRows } from "../sync/optimistic.ts";
 import type { EngineSnapshot } from "../sync/types.ts";
 import { EnvelopeChipChooser } from "./EnvelopeChipChooser.tsx";
+import { FilterSortPanel } from "./FilterSortPanel.tsx";
 import { NewExpenseSheet } from "./NewExpenseSheet.tsx";
 import { TransactionSheet } from "./TransactionSheet.tsx";
 import { Button, inputClass } from "./ui.tsx";
@@ -325,13 +325,17 @@ export function ExpensesView({
     setQueryState(next);
     setExpensesFilterSettings({ search: next });
   };
-  const [details, setDetailsState] = useState<DetailsFilter>(
-    () => getExpensesFilterSettings().details,
-  );
-  const setDetails = (next: DetailsFilter) => {
-    setDetailsState(next);
-    setExpensesFilterSettings({ details: next });
+  const [filters, setFiltersState] = useState<RowFilters>(() => {
+    const { envelopes, missing } = getExpensesFilterSettings();
+    return { envelopes, missing };
+  });
+  const setFilters = (next: RowFilters) => {
+    setFiltersState(next);
+    setExpensesFilterSettings(next);
   };
+  const [panelOpen, setPanelOpen] = useState(false);
+  const panelId = useId();
+  const panelButton = useRef<HTMLButtonElement>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [jumpKey, setJumpKey] = useState<string | null>(null);
@@ -400,10 +404,10 @@ export function ExpensesView({
   const groups = useMemo(
     () =>
       sortGroups(
-        groupRows(rows, filter, query, (r) => statuses.has(r.key), details),
+        groupRows(rows, filter, query, (r) => statuses.has(r.key), filters),
         sort,
       ),
-    [rows, filter, query, statuses, sort, details],
+    [rows, filter, query, statuses, sort, filters],
   );
   const counts = useMemo(() => {
     const result = {} as Record<FilterId, number>;
@@ -455,22 +459,33 @@ export function ExpensesView({
     [rawEnvelopeOptions, rows, openSheetName, openKey, adding],
   );
 
-  // The envelopes of the Details filter, in sheet order (several tabs: each name once)
+  // The envelopes of the filter panel, in sheet order (several tabs: each name once)
   const listedEnvelopes = showAll
     ? (all?.sheets ?? [])
         .filter((sheet) => !allSheetNames || allSheetNames.includes(sheet.name))
         .flatMap((sheet) => sheet.envelopeOptions ?? [])
     : (state?.envelopeOptions ?? envelopes?.map((e) => e.name) ?? []);
-  const chosenEnvelope = details.startsWith("envelope:")
-    ? details.slice("envelope:".length)
-    : null;
-  // A chosen envelope the data lacks stays listed: the filter is never invisible
-  const detailsEnvelopes = [
-    ...new Set([
-      ...listedEnvelopes,
-      ...(chosenEnvelope === null ? [] : [chosenEnvelope]),
-    ]),
-  ];
+  // A checked envelope the data lacks stays listed: the filter is never invisible
+  const filterEnvelopes = [
+    ...new Set([...listedEnvelopes, ...filters.envelopes]),
+  ].filter((name) => name !== "");
+  const activeCount = filters.envelopes.length + filters.missing.length;
+  // Any sort but the default (newest first) counts too, and is named: the button is all that shows it
+  const sortLabel =
+    sort === "date-desc" ? null : SORTS.find((x) => x.id === sort)?.label;
+  const badge = activeCount + (sortLabel ? 1 : 0);
+  const buttonName = [
+    "Filter & sort",
+    sortLabel ? `sorted by ${sortLabel}` : "",
+    activeCount
+      ? `${activeCount} ${activeCount === 1 ? "filter" : "filters"} active`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const matching = rows.filter(
+    (r) => !r.synthetic && matchesView(r, filter, query, filters),
+  ).length;
 
   /** The All-view tab a listed row lives in (null outside All). */
   const sheetOf = (row: ViewRow) =>
@@ -499,7 +514,7 @@ export function ExpensesView({
     if (!jumpTo) return;
     setQuery("");
     setFilter("all");
-    setDetails("any");
+    setFilters(NO_FILTERS);
     setJumpKey(`row:${jumpTo.rowIndex}`);
     setJumpSheet(jumpTo.sheetName);
     // Taken: a later remount of this view (tab switch) must not repeat it
@@ -542,64 +557,44 @@ export function ExpensesView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select
-            aria-label="Sort"
-            className={`${inputClass} w-auto max-w-40 shrink-0`}
-            value={sort}
-            onChange={(e) => setSort(e.target.value as SortId)}
-          >
-            {SORTS.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex items-center gap-2">
-          <div
-            className={`flex min-w-0 flex-1 items-center gap-2 text-sm ${
-              details === "any"
-                ? "text-slate-600 dark:text-slate-300"
-                : "font-semibold text-teal-800 dark:text-teal-300"
+          <Button
+            ref={panelButton}
+            // The ring marks filters that hide rows; a sort alone only counts in the badge
+            className={`relative flex shrink-0 items-center gap-1 px-3! ${
+              activeCount ? "ring-2! ring-teal-600!" : ""
             }`}
+            aria-label={buttonName}
+            title={buttonName}
+            aria-haspopup="dialog"
+            aria-expanded={panelOpen}
+            aria-controls={panelOpen ? panelId : undefined}
+            onClick={() => setPanelOpen(true)}
           >
-            <span aria-hidden="true">Details</span>
-            <select
-              aria-label="Details"
-              className={`${inputClass} min-w-0 flex-1 ${
-                details === "any" ? "" : "ring-2 ring-teal-600"
-              }`}
-              value={details}
-              onChange={(e) => setDetails(parseDetailsFilter(e.target.value))}
-            >
-              <option value="any">Any</option>
-              <optgroup label="Missing">
-                {MISSING_FILTERS.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label}
-                  </option>
-                ))}
-              </optgroup>
-              {detailsEnvelopes.length > 0 && (
-                <optgroup label="By envelope">
-                  {detailsEnvelopes.map((name) => (
-                    <option key={name} value={`envelope:${name}`}>
-                      {name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </div>
-          {details !== "any" && (
-            <Button
-              size="sm"
-              aria-label="Clear details filter"
-              onClick={() => setDetails("any")}
-            >
-              Clear
-            </Button>
-          )}
+            {/* Funnel (filter) and up/down arrows (sort) */}
+            {[
+              "M3 5h18l-7 8v6l-4 2v-8z",
+              "M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4",
+            ].map((d) => (
+              <svg
+                key={d}
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="size-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d={d} />
+              </svg>
+            ))}
+            {badge > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-teal-700 px-1 text-xs leading-5 text-white">
+                {badge}
+              </span>
+            )}
+          </Button>
         </div>
         <div
           className="flex gap-2 overflow-x-auto"
@@ -624,6 +619,20 @@ export function ExpensesView({
           ))}
         </div>
       </div>
+
+      {panelOpen && (
+        <FilterSortPanel
+          id={panelId}
+          anchorRef={panelButton}
+          sort={sort}
+          onSort={setSort}
+          envelopes={filterEnvelopes}
+          filters={filters}
+          onFilters={setFilters}
+          matching={matching}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
 
       {showAll && all && (loadingAll || loadAllFailed) && (
         <p role="status" className="pb-2 text-center text-sm text-slate-500">
@@ -664,8 +673,8 @@ export function ExpensesView({
             ? dateBounds
               ? "No transactions dated in this month."
               : "No transactions in this pay period yet."
-            : details !== "any"
-              ? `Nothing matches. Details filter: ${detailsLabel(details)}.`
+            : activeCount > 0
+              ? `Nothing matches. Filters: ${filtersLabel(filters)}.`
               : filter === "incomplete" && !query
                 ? "Nothing is incomplete."
                 : "Nothing matches."}
@@ -687,7 +696,7 @@ export function ExpensesView({
                     row={r}
                     dim={
                       !statuses.has(r.key) &&
-                      !matchesView(r, filter, query, details)
+                      !matchesView(r, filter, query, filters)
                     }
                     status={statuses.get(r.key) ?? null}
                     highlighted={highlightKey === r.key}
@@ -701,7 +710,7 @@ export function ExpensesView({
                         : (row) => {
                             setQuery("");
                             setFilter("all");
-                            setDetails("any");
+                            setFilters(NO_FILTERS);
                             setJumpKey(row.key);
                           }
                     }

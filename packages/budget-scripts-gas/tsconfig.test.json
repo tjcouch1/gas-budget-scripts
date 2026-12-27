@@ -9,6 +9,8 @@
     "dev/**/*",
     "scripts/dev-server.ts",
     "scripts/build-site.ts",
+    "scripts/deploy-version.ts",
+    "scripts/deploy-version-plan.ts",
     "vitest.config.ts"
   ]
 }

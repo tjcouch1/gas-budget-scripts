@@ -8,12 +8,25 @@ const names = (page: import("@playwright/test").Page) =>
 test.describe("expenses sort", () => {
   test("lists newest first, keeps Sheet order, sorts with groups kept together, and remembers the choice", async ({
     page,
+    sheetName,
   }) => {
+    // Requesting the fixture resets the backend: the order below depends on fresh data
+    expect(sheetName).toBeTruthy();
     await connect(page);
     await page.getByRole("tab", { name: /^All/ }).click();
-    const sort = page.getByLabel("Sort");
+    const openPanel = () =>
+      page.getByRole("button", { name: /^Filter & sort/ }).click();
+    const done = () => page.getByRole("button", { name: "Done" }).click();
+    const sort = page.getByRole("combobox", { name: "Sort" });
+    const choose = async (value: string) => {
+      await openPanel();
+      await sort.selectOption(value);
+      await done();
+    };
     // Default: date, newest first (same-day rows keep sheet order)
+    await openPanel();
     await expect(sort).toHaveValue("date-desc");
+    await done();
     const newest = await names(page);
     expect(newest.slice(0, 3)).toEqual([
       "Fictional Grocer",
@@ -22,7 +35,7 @@ test.describe("expenses sort", () => {
     ]);
 
     // Sheet order is still an option: the Fake Mart split group is first, its children right below it
-    await sort.selectOption("sheet");
+    await choose("sheet");
     const sheetOrder = await names(page);
     expect(sheetOrder.slice(0, 3)).toEqual([
       "Fake Mart |",
@@ -30,7 +43,7 @@ test.describe("expenses sort", () => {
       "Fake Mart | Birthday card",
     ]);
 
-    await sort.selectOption("name-asc");
+    await choose("name-asc");
     const sorted = await names(page);
     expect(sorted[0]).toBe("Cafe Refund");
     const parent = sorted.findIndex((n) => n.startsWith("Fake Mart"));
@@ -50,7 +63,8 @@ test.describe("expenses sort", () => {
     await expect(page.locator("[data-row-key].ring-teal-500")).toHaveCount(1);
 
     await page.reload();
-    await expect(page.getByLabel("Sort")).toHaveValue("name-asc");
+    await openPanel();
+    await expect(sort).toHaveValue("name-asc");
   });
 });
 

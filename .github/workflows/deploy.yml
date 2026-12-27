@@ -1,7 +1,7 @@
 # Deploys one environment per push (README "Release process"):
 #   main                -> environment "test":       test sheet's script + /test/
 #   deploy-budget-sheet -> environment "production": real sheet's script + the site root
-# Order: checks -> GAS push + redeploy -> web build (this run only) -> publish to gh-pages.
+# Order: checks -> GAS push (+ redeploy if the script changed) -> web build (this run only) -> publish to gh-pages.
 # If the GAS step fails, the site keeps its previous build. Each site's publish writes only its
 # own files on gh-pages (packages/budget-web/scripts/publish-pages.sh).
 #
@@ -111,26 +111,15 @@ jobs:
           clasp_config_auth: ${{ runner.temp }}/clasprc.json
         run: pnpm exec clasp push --force
 
-      - name: Check the version count (Apps Script keeps at most 200)
+      # A script keeps at most 200 versions, so a new one is made (same /exec URL) only when this
+      # build differs from the version the deployment serves (scripts/deploy-version.ts).
+      - name: Redeploy the web app if the script changed
         working-directory: packages/budget-scripts-gas
         env:
           clasp_config_auth: ${{ runner.temp }}/clasprc.json
-        run: |
-          count=$(pnpm exec clasp --json list-versions | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s||"[]");console.log(Array.isArray(v)?v.length:0)})')
-          echo "The script has $count versions."
-          if [ "$count" -ge 199 ]; then
-            echo "::error::$count of 200 Apps Script versions used. Delete old versions (README: Release process) and re-run."
-            exit 1
-          elif [ "$count" -gt 180 ]; then
-            echo "::warning::$count of 200 Apps Script versions used. Delete old versions soon (README: Release process)."
-          fi
-
-      - name: Redeploy the web app (new version, same /exec URL)
-        working-directory: packages/budget-scripts-gas
-        env:
-          clasp_config_auth: ${{ runner.temp }}/clasprc.json
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
           GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
-        run: pnpm exec clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "ci ${GITHUB_SHA::7}"
+        run: node scripts/deploy-version.ts
 
       - name: Remove credentials
         if: always()
