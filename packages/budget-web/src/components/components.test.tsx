@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { onTestFinished, describe, expect, it, vi } from "vitest";
+import { stubTouchDevice } from "../test/media.ts";
 import {
   fireEvent,
   render,
@@ -563,6 +564,8 @@ describe("TransactionSheet", () => {
   });
 
   it("edits the split total with the pencil: the remainder follows, blank or invalid blocks saving", async () => {
+    stubTouchDevice();
+    onTestFinished(() => void vi.unstubAllGlobals());
     const { user, onSaveGroup } = setup({}, { rows: group() });
     const original = within(card("Remainder"));
     await user.click(screen.getByRole("button", { name: "Edit total" }));

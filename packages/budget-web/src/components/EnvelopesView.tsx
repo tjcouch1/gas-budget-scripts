@@ -12,11 +12,14 @@ export function EnvelopesView({
   state,
   queue = [],
   warnings,
+  onSelectEnvelope,
 }: {
   state: PayPeriodStateDto;
   /** Queued changes: the balances include them (see `liveEnvelopes`). */
   queue?: QueuedMutation[];
   warnings: string[];
+  /** Tapping an envelope; without it the names are plain text. */
+  onSelectEnvelope?: (name: string) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
   const envelopes = useLiveEnvelopes(state, queue);
@@ -39,8 +42,36 @@ export function EnvelopesView({
     );
   }
 
+  /** The envelope's name as a button. `stretch` makes the whole card (positioned) tappable. */
+  const envelopeName = (name: string, stretch: boolean) =>
+    onSelectEnvelope ? (
+      <button
+        type="button"
+        aria-label={`Show ${name} transactions`}
+        title={`Show ${name} transactions`}
+        onClick={() => onSelectEnvelope(name)}
+        className={`text-left font-medium ${
+          stretch
+            ? "after:absolute after:inset-0 after:rounded-xl"
+            : "min-h-9 underline decoration-dotted underline-offset-4"
+        }`}
+      >
+        {name}
+        <span aria-hidden="true" className="ml-1 text-slate-400">
+          ›
+        </span>
+      </button>
+    ) : (
+      <span className="font-medium">{name}</span>
+    );
+
   return (
     <div>
+      {onSelectEnvelope && (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Tap an envelope to see its transactions.
+        </p>
+      )}
       <label className="mb-3 flex min-h-11 items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -68,7 +99,7 @@ export function EnvelopesView({
                   key={e.name}
                   className="border-t border-slate-100 dark:border-slate-800"
                 >
-                  <td className="px-3 py-2 font-medium">{e.name}</td>
+                  <td className="px-3 py-2">{envelopeName(e.name, false)}</td>
                   {ENVELOPE_COLUMNS.map((c, i) => (
                     <td key={c} className="px-3 py-2 text-right tabular-nums">
                       {e.display[i] ?? ""}
@@ -86,10 +117,10 @@ export function EnvelopesView({
             return (
               <li
                 key={e.name}
-                className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+                className="relative rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
               >
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium">{e.name}</span>
+                  {envelopeName(e.name, true)}
                   <span
                     data-testid={`remain-${e.name}`}
                     className={`text-xl font-semibold tabular-nums ${

@@ -57,6 +57,7 @@ describe("onOpen", () => {
       "separator",
       { name: "Get app link", functionName: "getAppLink" },
       { name: "Sign out all devices", functionName: "signOutAllDevices" },
+      { name: "Check Google sign-in", functionName: "checkGoogleSignIn" },
       "separator",
       { name: "Rebuild in-sheet menu", functionName: "rebuildInSheetMenu" },
     ]);
@@ -351,6 +352,7 @@ const NEW_MENU_NAMES = [
   "-------",
   "Get app link",
   "Sign out all devices",
+  "Check Google sign-in",
 ];
 
 describe("in-sheet menu stays in sync with the menu definition", () => {
@@ -369,7 +371,7 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
   }
   const names = () =>
     main
-      .getRange("B2:B12")
+      .getRange("B2:B13")
       .getValues()
       .map(([v]: unknown[]) => v);
 
@@ -391,8 +393,8 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
     const { onOpen } = await load();
     onOpen();
     expect(names()).toEqual(NEW_MENU_NAMES);
-    expect(main.getRange("A2:A12").getValues()).toEqual(
-      Array(11).fill([false]),
+    expect(main.getRange("A2:A13").getValues()).toEqual(
+      Array(12).fill([false]),
     );
     expect(main.textStyles.map((t: any) => t.style)).toEqual([{ bold: true }]);
   });
@@ -400,17 +402,17 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
   it("extends an old, shorter menu in place, keeping earlier results and everything outside it", async () => {
     seedMenu(OLD_MENU_NAMES);
     main.seed("D2", [["my note"]]);
-    main.seed("A14", [["below"]]);
+    main.seed("A15", [["below"]]);
     const { onOpen } = await load();
     onOpen();
     expect(main.getRange("A1").getValue()).toBe("Budgeting");
     expect(names()).toEqual(NEW_MENU_NAMES);
-    expect(main.getRange("A2:A12").getValues()).toEqual(
-      Array(11).fill([false]),
+    expect(main.getRange("A2:A13").getValues()).toEqual(
+      Array(12).fill([false]),
     );
     expect(main.getRange("C2").getValue()).toBe("{}");
     expect(main.getRange("D2").getValue()).toBe("my note");
-    expect(main.getRange("A13:C14").getValues()).toEqual([
+    expect(main.getRange("A14:C15").getValues()).toEqual([
       ["", "", ""],
       ["below", "", ""],
     ]);
@@ -418,18 +420,18 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
 
   it("clears the leftover rows of an old, longer menu, only inside its block", async () => {
     seedMenu([...NEW_MENU_NAMES, "Removed item", "Another removed item"]);
-    main.seed("C13", [["old result"]]);
-    main.seed("A15", [["below"]]);
-    main.seed("D13", [["beside"]]);
+    main.seed("C14", [["old result"]]);
+    main.seed("A16", [["below"]]);
+    main.seed("D14", [["beside"]]);
     const { onOpen } = await load();
     onOpen();
     expect(names()).toEqual(NEW_MENU_NAMES);
-    expect(main.getRange("A13:C14").getValues()).toEqual([
+    expect(main.getRange("A14:C15").getValues()).toEqual([
       ["", "", ""],
       ["", "", ""],
     ]);
-    expect(main.getRange("A15").getValue()).toBe("below");
-    expect(main.getRange("D13").getValue()).toBe("beside");
+    expect(main.getRange("A16").getValue()).toBe("below");
+    expect(main.getRange("D14").getValue()).toBe("beside");
   });
 
   it("replaces renamed entries and clears their stale results", async () => {
@@ -526,7 +528,10 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
       "APP_URL",
       "https://app.example.com/budget/",
     );
-    env.ScriptApp.serviceUrl = "https://script.google.com/macros/s/abc/exec";
+    env.PropertiesService.scriptProperties.setProperty(
+      "WEB_APP_URL",
+      "https://script.google.com/macros/s/abc/exec",
+    );
     const { onOpen, onEditInstalled } = await load();
     onOpen();
     const edit = (a1: string) => {
@@ -549,5 +554,8 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
     expect(
       env.PropertiesService.scriptProperties.getProperty("AUTH_EPOCH"),
     ).toBe("2");
+    edit("A13");
+    expect(main.getRange("C13").getValue()).toMatch(/^Google sign-in check/);
+    expect(main.getRange("A13").getValue()).toBe("FALSE");
   });
 });

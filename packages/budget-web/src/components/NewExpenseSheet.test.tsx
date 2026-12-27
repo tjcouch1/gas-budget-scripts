@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { onTestFinished, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubTouchDevice } from "../test/media.ts";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PayPeriodStateDto } from "@budget/shared";
@@ -402,6 +403,8 @@ describe("ExpensesView inline envelope and Show in All", () => {
 
 describe("NewExpenseSheet amount keyboard", () => {
   it("the cost field has the full-keyboard button", async () => {
+    stubTouchDevice();
+    onTestFinished(() => void vi.unstubAllGlobals());
     render(
       <NewExpenseSheet
         period={PERIOD}

@@ -64,11 +64,68 @@ export function matchesFilter(row: ViewRow, filter: FilterId): boolean {
   }
 }
 
+/** Shown in place of a blank name, and searchable as such. */
+export const NO_NAME = "(no name)";
+
 export function matchesSearch(row: ViewRow, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
+  // The placeholder matches from its start only, so ordinary searches don't list every blank name
+  const typed = q.replace(/^\(/, "");
+  if (!row.name.trim() && typed.length >= 4 && "no name)".startsWith(typed))
+    return true;
   return [row.name, row.envelope, row.paidWith, row.date, row.costDisplay].some(
     (field) => field.toLowerCase().includes(q),
+  );
+}
+
+/** The "Details" filter: rows lacking a field, or rows of one envelope. */
+export type DetailsFilter =
+  "any" | `missing:${MissingField}` | `envelope:${string}`;
+
+export const MISSING_FILTERS: {
+  id: `missing:${MissingField}`;
+  label: string;
+}[] = [
+  { id: "missing:envelope", label: "Missing envelope" },
+  { id: "missing:cost", label: "Missing cost" },
+  { id: "missing:name", label: "Missing name" },
+  { id: "missing:date", label: "Missing date" },
+  { id: "missing:paidWith", label: "Missing paid with" },
+];
+
+/** A stored or chosen value as a details filter; "any" for anything unknown. */
+export function parseDetailsFilter(value: unknown): DetailsFilter {
+  if (typeof value !== "string") return "any";
+  if (value.startsWith("envelope:") && value.length > "envelope:".length)
+    return value as DetailsFilter;
+  return MISSING_FILTERS.find((f) => f.id === value)?.id ?? "any";
+}
+
+export function detailsLabel(details: DetailsFilter): string {
+  if (details.startsWith("envelope:"))
+    return `Envelope ${details.slice("envelope:".length)}`;
+  return MISSING_FILTERS.find((f) => f.id === details)?.label ?? "Any";
+}
+
+export function matchesDetails(row: ViewRow, details: DetailsFilter): boolean {
+  if (details === "any") return true;
+  if (details.startsWith("envelope:"))
+    return row.envelope === details.slice("envelope:".length);
+  return missingFields(row).some((f) => details === `missing:${f}`);
+}
+
+/** The tab, the search text and the details filter, all on the same row. */
+export function matchesView(
+  row: ViewRow,
+  filter: FilterId,
+  query: string,
+  details: DetailsFilter = "any",
+): boolean {
+  return (
+    matchesFilter(row, filter) &&
+    matchesSearch(row, query) &&
+    matchesDetails(row, details)
   );
 }
 
@@ -87,6 +144,7 @@ export function groupRows(
   query: string,
   /** Rows that stay listed even when they no longer match (e.g. just categorized, still saving). */
   keep: (row: ViewRow) => boolean = () => false,
+  details: DetailsFilter = "any",
 ): RowGroup[] {
   const groups: RowGroup[] = [];
   for (const row of rows) {
@@ -102,9 +160,7 @@ export function groupRows(
     }
   }
   return groups.filter((g) =>
-    g.rows.some(
-      (r) => keep(r) || (matchesFilter(r, filter) && matchesSearch(r, query)),
-    ),
+    g.rows.some((r) => keep(r) || matchesView(r, filter, query, details)),
   );
 }
 

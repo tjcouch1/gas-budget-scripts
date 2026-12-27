@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
+import { stubTouchDevice } from "../test/media.ts";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TransactionSheet } from "./TransactionSheet.tsx";
@@ -265,7 +266,11 @@ describe("Edit details and Paid with preferences", () => {
 });
 
 describe("TransactionSheet amount inputs", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    stubTouchDevice();
+  });
+  afterEach(() => vi.unstubAllGlobals());
   const fullKeyboard = (scope: HTMLElement | Document = document) =>
     within(scope as HTMLElement).queryAllByRole("button", {
       name: "Use full keyboard",

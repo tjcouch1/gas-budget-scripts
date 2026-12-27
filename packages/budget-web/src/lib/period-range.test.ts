@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SheetInfoDto } from "@budget/shared";
 import {
+  monthBounds,
   parseRangeOption,
   rangeOptionValue,
   rangeStart,
@@ -64,5 +65,53 @@ describe("period ranges", () => {
     expect(parseRangeOption(rangeOptionValue("6m"))).toBe("6m");
     expect(parseRangeOption("3/3/26 - 3/16/26")).toBeNull();
     expect(parseRangeOption("\u0000range:bogus")).toBeNull();
+  });
+});
+
+describe("calendar month ranges", () => {
+  const starts = (range: "month" | "lastMonth", today: Date) =>
+    sheetsInRange(SHEETS, range, today).map((s) => s.startDate);
+
+  it("bounds the whole month", () => {
+    expect(monthBounds("month", TODAY)).toEqual({
+      start: "2026-11-01",
+      end: "2026-11-30",
+    });
+    expect(monthBounds("lastMonth", TODAY)).toEqual({
+      start: "2026-10-01",
+      end: "2026-10-31",
+    });
+  });
+
+  it("handles January and month lengths", () => {
+    expect(monthBounds("lastMonth", new Date(2026, 0, 5))).toEqual({
+      start: "2025-12-01",
+      end: "2025-12-31",
+    });
+    // Mar 31 minus a month is all of February, not a March date
+    expect(monthBounds("lastMonth", new Date(2026, 2, 31))).toEqual({
+      start: "2026-02-01",
+      end: "2026-02-28",
+    });
+    expect(monthBounds("month", new Date(2028, 1, 1))?.end).toBe("2028-02-29");
+  });
+
+  it("has no bounds for the approximate ranges", () => {
+    for (const r of ["all", "ytd", "3m", "6m", "1y"] as const)
+      expect(monthBounds(r, TODAY)).toBeNull();
+  });
+
+  it("keeps every period overlapping the month, even one starting after today", () => {
+    expect(starts("month", new Date(2026, 10, 2))).toEqual([
+      "2026-11-06",
+      "2026-10-23",
+    ]);
+    expect(starts("lastMonth", TODAY)).toEqual(["2026-10-23"]);
+    expect(starts("lastMonth", new Date(2026, 0, 5))).toEqual(["2025-12-19"]);
+  });
+
+  it("round-trips the dropdown values", () => {
+    for (const r of ["month", "lastMonth"] as const)
+      expect(parseRangeOption(rangeOptionValue(r))).toBe(r);
   });
 });

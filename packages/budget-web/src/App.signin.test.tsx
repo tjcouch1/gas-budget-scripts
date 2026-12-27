@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App.tsx";
 import { MemoryKeyValueStore } from "./crypto/kv-store.ts";
@@ -66,6 +66,22 @@ describe("App: coming back from Google", () => {
     expect(
       await screen.findByRole("dialog", { name: "Connection settings" }),
     ).toBeVisible();
+  });
+
+  it("shows the server's own reason until dismissed, wrapping long addresses", async () => {
+    const { gas, services } = newServices();
+    const reason =
+      "Google refused the sign-in (HTTP 400, redirect_uri_mismatch). The owner must add this Authorized redirect URI to the Google Cloud OAuth client, exactly: https://app.example.com/budget/test/";
+    gas.failClaim({ code: "unauthorized", message: reason });
+    const params = gas.approve(await services.signIn.start(GAS));
+    const user = renderApp(services, { redirect: params });
+    const text = await screen.findByText(reason);
+    expect(text).toHaveClass("wrap-anywhere");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(text).toBeVisible();
+    const banner = within(text.closest<HTMLElement>("[role=alert]")!);
+    await user.click(banner.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(reason)).toBeNull();
   });
 
   it("outside the app: hands the code over only after confirming, then says to return to the app", async () => {

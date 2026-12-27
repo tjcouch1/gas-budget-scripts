@@ -366,7 +366,7 @@ describe("sign-in handoff (oauthCallback + oauthClaim)", () => {
       ok: false,
       error: {
         code: "unauthorized",
-        message: "Google sign-in failed. Please try again.",
+        message: expect.stringContaining("HTTP 400, invalid_grant"),
       },
     });
     expect((await claim(a)).error.code).toBe("bad_request");
@@ -476,6 +476,223 @@ describe("sign-in handoff (oauthCallback + oauthClaim)", () => {
     const res = await signIn(EDITOR);
     expect(res.error.code).toBe("invalid_config");
     expect(res.error.message).toMatch(/OAUTH_CLIENT_SECRET/);
+  });
+});
+
+describe("why the token exchange failed", () => {
+  const json = (code: number, body: unknown) => () => ({
+    code,
+    body: JSON.stringify(body),
+  });
+  const throwing = (message: string) => () => {
+    throw new Error(message);
+  };
+  const failure = async (
+    handler: GasEnv["UrlFetchApp"]["handler"],
+  ): Promise<string> => {
+    env.UrlFetchApp.handler = handler;
+    const res = await signIn(EDITOR);
+    expect(res.error.code).toBe("unauthorized");
+    expect(sessionKeys()).toEqual([]);
+    return res.error.message;
+  };
+
+  it.each([
+    "You do not have permission to call UrlFetchApp.fetch. Required permissions: https://www.googleapis.com/auth/script.external_request",
+    "Nincs engedély: https://www.googleapis.com/auth/script.external_request",
+  ])("a missing Apps Script permission: %s", async (text) => {
+    const message = await failure(throwing(text));
+    expect(message).toMatch(/permission/);
+    expect(message).toMatch(/owner must run checkGoogleSignIn/);
+    expect(message).toMatch(/approve every permission/);
+  });
+
+  it("a network failure says Google could not be reached", async () => {
+    const message = await failure(
+      throwing("Address unavailable: https://oauth2.googleapis.com/token"),
+    );
+    expect(message).toMatch(/could not reach Google/);
+    expect(message).not.toMatch(/permission/);
+  });
+
+  it.each([
+    [401, "invalid_client", /OAUTH_CLIENT_ID.*OAUTH_CLIENT_SECRET/],
+    [
+      400,
+      "redirect_uri_mismatch",
+      /exactly: https:\/\/app\.example\.com\/budget\/(\s|$)/,
+    ],
+    [400, "invalid_grant", /expired or was already used.*again/],
+    [401, "unauthorized_client", /Web application/],
+    [400, "some_new_error", /checkGoogleSignIn/],
+  ])("HTTP %i %s has a specific hint", async (code, error, hint) => {
+    const message = await failure(json(code, { error }));
+    expect(message).toContain(`HTTP ${code}, ${error}`);
+    expect(message).toMatch(hint);
+  });
+
+  it("names only the status when Google's error code is not a plain code", async () => {
+    for (const error of [
+      "<b>secret</b>",
+      "4/code-123",
+      "a".repeat(65),
+      { nested: 1 },
+      undefined,
+    ]) {
+      const message = await failure(
+        json(503, { error, error_description: "raw-description" }),
+      );
+      expect(message).toContain("(HTTP 503)");
+      expect(message).not.toMatch(/raw-description|secret<|4\/code|aaaa/);
+    }
+    expect(
+      await failure(() => ({ code: 502, body: "<html>raw-page</html>" })),
+    ).toContain("(HTTP 502)");
+    expect(JSON.stringify(env.logs)).not.toMatch(
+      /raw-description|raw-page|4\/code|aaaa/,
+    );
+  });
+
+  it.each([
+    ["no ID token", { access_token: "raw-access" }],
+    ["an undecodable ID token", { id_token: "a.!!!.c" }],
+    ["no object", null],
+  ])("says so when the answer has %s", async (_, body) => {
+    const message = await failure(json(200, body));
+    expect(message).toMatch(/ID token.*could not be read/);
+    expect(message).not.toContain("raw-access");
+  });
+
+  it("names the failed claims, never their values", async () => {
+    const res = await signIn(EDITOR, {
+      claims: { aud: "someone-else", iss: "https://evil.example.com" },
+    });
+    expect(res.error.message).toMatch(/failed checks: iss, aud\)/);
+    expect(res.error.message).not.toMatch(/someone-else|evil/);
+  });
+
+  it("never returns or logs the code, verifier, secret or thrown text", async () => {
+    const a = newAttempt();
+    const code = googleApproves(EDITOR, a);
+    env.UrlFetchApp.handler = throwing(`boom ${code} ${a.verifier} ${SECRET}`);
+    await callback(a.state, code);
+    const out = JSON.stringify([await claim(a), env.logs]);
+    for (const secret of [code, a.verifier, SECRET, "boom"])
+      expect(out).not.toContain(secret);
+  });
+
+  it.each(["", "x", "xx", "xxx"])(
+    "decodes unpadded ID token segments of any length (+%s)",
+    async (filler) => {
+      expect((await signIn(EDITOR, { claims: { filler } })).ok).toBe(true);
+    },
+  );
+});
+
+describe("checkGoogleSignIn", () => {
+  const EXEC =
+    "https://script.google.com/macros/s/AKfycbDEPLOYxyz789xyz789/exec";
+  beforeEach(() => props.setProperty("WEB_APP_URL", EXEC));
+  const check = async () => (await load()).checkGoogleSignIn();
+
+  it("asks for every permission, then reports each setting and shows it", async () => {
+    const report = await check();
+    expect(env.ScriptApp.requireAllScopesCalls).toEqual(["FULL"]);
+    const lines = report.split("\n");
+    expect(lines).toEqual([
+      expect.stringMatching(/^Google sign-in check/),
+      expect.stringMatching(/^OK: AUTH_MODE is google/),
+      expect.stringMatching(/^OK: OAUTH_CLIENT_ID/),
+      expect.stringMatching(/^OK: OAUTH_CLIENT_SECRET is set/),
+      `OK: APP_URL is ${APP_URL}`,
+      expect.stringMatching(/^OK: .*…xyz789.*WEB_APP_URL/),
+      expect.stringMatching(/^OK: Google is reachable/),
+      expect.stringMatching(/^OK: Google accepted the client ID and secret/),
+    ]);
+    // A dummy code gets this far whether or not the redirect URI is registered
+    expect(lines[7]).toMatch(/does not prove/);
+    expect(lines[7]).toContain(APP_URL);
+    expect(env.SpreadsheetApp.ui.alerts).toEqual([report]);
+    expect(JSON.stringify([report, env.logs])).not.toContain(SECRET);
+    expect(env.UrlFetchApp.calls).toHaveLength(1);
+    expect(env.UrlFetchApp.calls[0].params.muteHttpExceptions).toBe(true);
+  });
+
+  it("works without a UI and without requireAllScopes", async () => {
+    env.SpreadsheetApp.uiAvailable = false;
+    (env.ScriptApp as { requireAllScopes?: unknown }).requireAllScopes =
+      undefined;
+    expect(await check()).toMatch(/OK: Google is reachable/);
+  });
+
+  it("lets the authorization prompt end the run", async () => {
+    env.ScriptApp.requireAllScopes = () => {
+      throw new Error("authorization prompt");
+    };
+    await expect(check()).rejects.toThrow("authorization prompt");
+  });
+
+  it("reports missing settings and does not judge the client without them", async () => {
+    for (const name of [
+      "OAUTH_CLIENT_ID",
+      "OAUTH_CLIENT_SECRET",
+      "APP_URL",
+      "WEB_APP_URL",
+    ])
+      props.deleteProperty(name);
+    const report = await check();
+    expect(report).toMatch(/PROBLEM: OAUTH_CLIENT_ID is not set/);
+    expect(report).toMatch(/PROBLEM: OAUTH_CLIENT_SECRET is not set/);
+    expect(report).toMatch(/PROBLEM: APP_URL is not set/);
+    expect(report).toMatch(/PROBLEM: .*WEB_APP_URL/);
+    expect(report).toMatch(/OK: Google is reachable/);
+    expect(report).toMatch(/NOTE: The client ID and secret were not tested/);
+  });
+
+  it.each([
+    ["AUTH_MODE", "everyone", /PROBLEM: .*AUTH_MODE must be/],
+    ["AUTH_MODE", "apikey", /PROBLEM: AUTH_MODE is apikey.*turned off/],
+    [
+      "OAUTH_CLIENT_ID",
+      "wrong-shape",
+      /PROBLEM: OAUTH_CLIENT_ID.*\.apps\.googleusercontent\.com/,
+    ],
+    ["APP_URL", "http://app.example.com/", /PROBLEM: APP_URL.*https/],
+    [
+      "APP_URL",
+      "https://app.example.com/budget",
+      /PROBLEM: APP_URL.*end in "\/"/,
+    ],
+  ])("flags %s=%s", async (name, value, expected) => {
+    props.setProperty(name, value);
+    expect(await check()).toMatch(expected);
+  });
+
+  it.each([
+    ["invalid_client", /PROBLEM: .*invalid_client.*OAUTH_CLIENT_SECRET/],
+    [
+      "redirect_uri_mismatch",
+      /PROBLEM: .*redirect_uri_mismatch.*exactly: https:\/\/app\.example\.com\/budget\//,
+    ],
+    ["odd_error", /NOTE: .*HTTP 400, odd_error/],
+  ])("interprets %s from the probe", async (error, expected) => {
+    env.UrlFetchApp.handler = () => ({
+      code: 400,
+      body: JSON.stringify({ error }),
+    });
+    expect(await check()).toMatch(expected);
+  });
+
+  it.each([
+    ["Required permissions: script.external_request", /PROBLEM: .*permission/],
+    ["DNS error", /PROBLEM: .*could not reach Google/],
+  ])("reports a failed fetch: %s", async (text, expected) => {
+    env.UrlFetchApp.handler = () => {
+      throw new Error(text);
+    };
+    const report = await check();
+    expect(report).toMatch(expected);
+    expect(report).not.toMatch(/reachable/);
   });
 });
 
@@ -830,29 +1047,42 @@ describe("sheet menu: sign out all devices and app link", () => {
     expect(props.getProperty("AUTH_EPOCH")).toBe("2");
   });
 
+  const EXEC = "https://script.google.com/macros/s/AKfycbDEPLOYxyz789/exec";
+  const BUILT_ID = "AKfycbBUILTINbuiltin123456";
+  const g = globalThis as { __GAS_DEPLOYMENT_ID__?: string };
+  afterEach(() => {
+    delete g.__GAS_DEPLOYMENT_ID__;
+  });
+
   it("getAppLink shows and returns APP_URL with the deployment URL in the fragment", async () => {
-    env.ScriptApp.serviceUrl =
-      "https://script.google.com/macros/s/<deployment-id>/exec";
+    props.setProperty("WEB_APP_URL", EXEC);
     const { getAppLink } = await load();
     const link = getAppLink();
-    // The cell output: the link, then the short ID (none here: not a real ID) and the warning
+    // The cell output: the link, then the short ID and the warning
     expect(link).toBe(
-      `${APP_URL}#gas=${encodeURIComponent("https://script.google.com/macros/s/<deployment-id>/exec")}
+      `${APP_URL}#gas=${encodeURIComponent(EXEC)}
 ` +
-        "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
+        "Budget script ID …xyz789. Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
     );
     const [dialog] = env.SpreadsheetApp.ui.dialogs;
     expect(dialog.title).toBe("Budget app link");
-    // The link is HTML-escaped in the dialog
     expect(dialog.html).toContain(
-      `href="${APP_URL}#gas=${encodeURIComponent("https://script.google.com/macros/s/<deployment-id>/exec")}"`,
+      `href="${APP_URL}#gas=${encodeURIComponent(EXEC)}"`,
     );
-    expect(dialog.html).not.toContain("<deployment-id>");
+  });
+
+  it("getAppLink HTML-escapes the link in the dialog", async () => {
+    props.setProperty("WEB_APP_URL", EXEC);
+    props.setProperty("APP_URL", 'https://app.example.com/"><i>/');
+    const { getAppLink } = await load();
+    getAppLink();
+    const [dialog] = env.SpreadsheetApp.ui.dialogs;
+    expect(dialog.html).not.toContain('"><i>');
+    expect(dialog.html).toContain("&quot;&gt;&lt;i&gt;");
   });
 
   it("getAppLink shows the deployment's short ID and the link safety warning", async () => {
-    env.ScriptApp.serviceUrl =
-      "https://script.google.com/macros/s/AKfycbDEPLOYxyz789/exec";
+    props.setProperty("WEB_APP_URL", EXEC);
     const { getAppLink } = await load();
     const output = getAppLink();
     expect(output).toContain("Budget script ID …xyz789");
@@ -867,21 +1097,45 @@ describe("sheet menu: sign out all devices and app link", () => {
     expect(dialog.html).toMatch(/must match/i);
   });
 
-  it("getAppLink prefers WEB_APP_URL when ScriptApp gives a /dev URL", async () => {
-    env.ScriptApp.serviceUrl = "https://script.google.com/macros/s/abc/dev";
-    props.setProperty(
-      "WEB_APP_URL",
-      "https://script.google.com/macros/s/xyz/exec",
-    );
+  it("getAppLink uses the deployment ID built in by CI, and WEB_APP_URL wins over it", async () => {
+    g.__GAS_DEPLOYMENT_ID__ = BUILT_ID;
+    // Another deployment of the project: never used
+    env.ScriptApp.serviceUrl = "https://script.google.com/macros/s/other/exec";
     const { getAppLink } = await load();
     expect(getAppLink()).toContain(
-      encodeURIComponent("https://script.google.com/macros/s/xyz/exec"),
+      encodeURIComponent(`https://script.google.com/macros/s/${BUILT_ID}/exec`),
     );
+    props.setProperty("WEB_APP_URL", EXEC);
+    expect(getAppLink()).toContain(encodeURIComponent(EXEC));
+  });
+
+  it("getAppLink never guesses with ScriptApp.getService().getUrl()", async () => {
+    env.ScriptApp.serviceUrl = "https://script.google.com/macros/s/other/exec";
+    const { getAppLink } = await load();
+    const message = getAppLink();
+    expect(message).toMatch(
+      /Set the Script Property WEB_APP_URL to the \/exec/,
+    );
+    expect(message).not.toContain("#gas=");
+    expect(env.SpreadsheetApp.ui.alerts).toEqual([message]);
+  });
+
+  it.each([
+    "https://script.google.com/macros/s/abc/dev",
+    "AKfycbDEPLOYxyz789",
+    "https://evil.example.com/macros/s/abc/exec",
+  ])("getAppLink refuses WEB_APP_URL=%s", async (value) => {
+    g.__GAS_DEPLOYMENT_ID__ = BUILT_ID;
+    props.setProperty("WEB_APP_URL", value);
+    const { getAppLink } = await load();
+    const message = getAppLink();
+    expect(message).toMatch(/WEB_APP_URL is not an \/exec URL/);
+    expect(message).not.toContain("#gas=");
   });
 
   it("getAppLink returns the link without a UI, and explains a missing APP_URL", async () => {
     env.SpreadsheetApp.uiAvailable = false;
-    env.ScriptApp.serviceUrl = "https://script.google.com/macros/s/abc/exec";
+    props.setProperty("WEB_APP_URL", EXEC);
     const { getAppLink } = await load();
     expect(getAppLink()).toMatch(/^https:\/\/app\.example\.com\/budget\/#gas=/);
     props.deleteProperty("APP_URL");

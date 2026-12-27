@@ -47,6 +47,9 @@ test.describe("pay period arrows", () => {
 });
 
 test.describe("amount keyboard button", () => {
+  // The button exists for on-screen keyboards only: emulate a touch device
+  test.use({ hasTouch: true, isMobile: true });
+
   test("switches a decimal amount input to the full keyboard and back on blur", async ({
     page,
     sheetName,
@@ -66,6 +69,19 @@ test.describe("amount keyboard button", () => {
     ).toHaveCount(0);
     await dialog.getByLabel("Name").click();
     await expect(cost).toHaveAttribute("inputmode", "decimal");
+  });
+});
+
+test.describe("amount keyboard button on a desktop", () => {
+  test("is not shown", async ({ page, sheetName }) => {
+    expect(sheetName).toBeTruthy();
+    await connect(page);
+    await page.getByRole("button", { name: "New expense" }).click();
+    const dialog = page.getByRole("dialog", { name: "New expense" });
+    await dialog.getByLabel("Cost").fill("12.34");
+    await expect(
+      dialog.getByRole("button", { name: "Use full keyboard" }),
+    ).toHaveCount(0);
   });
 });
 

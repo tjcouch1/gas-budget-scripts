@@ -36,12 +36,13 @@ const CODE_PATTERN = /^[\x21-\x7e]{1,2048}$/;
 const VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
 const NONCE_PATTERN = /^[A-Za-z0-9._~-]{16,256}$/;
 
-const SIGN_IN_FAILED = "Google sign-in failed. Please try again.";
 /** How long sign-in waits for the script lock (taking a code, storing a session) */
 export const SIGN_IN_LOCK_TRY_MS = 10000;
 
 const props = () => PropertiesService.getScriptProperties();
-const property = (name: string) => props().getProperty(name)?.trim() || "";
+/** A Script Property, trimmed; "" when unset */
+export const property = (name: string) =>
+  props().getProperty(name)?.trim() || "";
 
 export function getClientId(): string {
   return property(CLIENT_ID_PROPERTY);
@@ -174,8 +175,11 @@ function decodeClaims(idToken: unknown): Record<string, unknown> | null {
   const parts = idToken.split(".");
   if (parts.length !== 3) return null;
   try {
+    // JWT segments have no base64 padding; Apps Script does not promise to accept that
+    const segment = parts[1].replace(/=+$/, "");
+    const padded = segment + "=".repeat((4 - (segment.length % 4)) % 4);
     const json = Utilities.newBlob(
-      Utilities.base64DecodeWebSafe(parts[1]),
+      Utilities.base64DecodeWebSafe(padded),
     ).getDataAsString();
     const claims: unknown = JSON.parse(json);
     return typeof claims === "object" &&
@@ -188,6 +192,83 @@ function decodeClaims(idToken: unknown): Record<string, unknown> | null {
   }
 }
 
+export type TokenFailure =
+  /** The script may not call other servers (never authorized for it) */
+  | { kind: "permission" }
+  | { kind: "network" }
+  /** Google answered with an error; `error` is its code, "" when it is not a plain code */
+  | { kind: "refused"; status: number; error: string };
+
+/** Google's `error` code from an answer, only when it is a plain code. Nothing else is kept */
+function errorCodeOf(text: string): string {
+  try {
+    const error = (JSON.parse(text) as { error?: unknown } | null)?.error;
+    return typeof error === "string" && /^[a-z_]{1,64}$/.test(error)
+      ? error
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+/** POSTs to Google's token endpoint. Failures never carry the request, the body or thrown text */
+export function requestToken(
+  payload: Record<string, string>,
+): TokenFailure | { kind: "ok"; status: 200; text: string } {
+  let status: number;
+  let text: string;
+  try {
+    const response = UrlFetchApp.fetch(GOOGLE_TOKEN_URL, {
+      method: "post",
+      payload,
+      muteHttpExceptions: true,
+    });
+    status = response.getResponseCode();
+    text = response.getContentText();
+  } catch (e) {
+    // The scope name is in the message whatever its language
+    return /permission|script\.external_request/i.test(String(e))
+      ? { kind: "permission" }
+      : { kind: "network" };
+  }
+  return status === 200
+    ? { kind: "ok", status, text }
+    : { kind: "refused", status, error: errorCodeOf(text) };
+}
+
+const RUN_CHECK =
+  "The owner can run checkGoogleSignIn in the Apps Script editor to find the cause.";
+
+function refusalHint(error: string, redirectUri: string): string {
+  switch (error) {
+    case "invalid_client":
+      return `The client ID or client secret is wrong. The owner must copy both again from the Google Cloud OAuth client into the Script Properties ${CLIENT_ID_PROPERTY} and ${CLIENT_SECRET_PROPERTY}.`;
+    case "redirect_uri_mismatch":
+      return `The app's address is not registered. The owner must add this Authorized redirect URI to the Google Cloud OAuth client, exactly: ${redirectUri}`;
+    case "invalid_grant":
+      return `The sign-in code expired or was already used. Please sign in again. If it keeps failing: ${RUN_CHECK}`;
+    case "unauthorized_client":
+      return `This OAuth client may not sign people in this way. The owner must use a client of type "Web application" in Google Cloud.`;
+    default:
+      return `Please try again. If it keeps failing: ${RUN_CHECK}`;
+  }
+}
+
+/** What went wrong and what to do, safe to show to anyone signing in */
+export function tokenFailureMessage(
+  failure: TokenFailure,
+  redirectUri: string,
+): string {
+  switch (failure.kind) {
+    case "permission":
+      return "The budget script does not have permission to contact Google. The owner must run checkGoogleSignIn in the Apps Script editor and approve every permission.";
+    case "network":
+      return "The budget script could not reach Google. Please try again in a few minutes.";
+    case "refused":
+      return `Google refused the sign-in (HTTP ${failure.status}${failure.error ? `, ${failure.error}` : ""}). ${refusalHint(failure.error, redirectUri)}`;
+  }
+}
+
 /** Exchanges the code at Google and returns the verified email. Throws `unauthorized` */
 function exchangeCode(
   code: string,
@@ -197,37 +278,42 @@ function exchangeCode(
   clientId: string,
   clientSecret: string,
 ): string {
-  let response: GoogleAppsScript.URL_Fetch.HTTPResponse;
-  try {
-    response = UrlFetchApp.fetch(GOOGLE_TOKEN_URL, {
-      method: "post",
-      payload: {
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: redirectUri,
-        grant_type: "authorization_code",
-        code_verifier: codeVerifier,
-      },
-      muteHttpExceptions: true,
-    });
-  } catch {
-    throw new ApiError("unauthorized", SIGN_IN_FAILED);
-  }
-  if (response.getResponseCode() !== 200) {
+  const result = requestToken({
+    code,
+    client_id: clientId,
+    client_secret: clientSecret,
+    redirect_uri: redirectUri,
+    grant_type: "authorization_code",
+    code_verifier: codeVerifier,
+  });
+  if (result.kind !== "ok") {
     Logger.log(
-      `Google token exchange failed: HTTP ${response.getResponseCode()}`,
+      `Google token exchange failed: ${
+        result.kind === "refused"
+          ? `HTTP ${result.status} ${result.error}`.trim()
+          : result.kind
+      }`,
     );
-    throw new ApiError("unauthorized", SIGN_IN_FAILED);
+    throw new ApiError(
+      "unauthorized",
+      tokenFailureMessage(result, redirectUri),
+    );
   }
-  let body: Record<string, unknown>;
+  let idToken: unknown;
   try {
-    body = JSON.parse(response.getContentText()) as Record<string, unknown>;
+    idToken = (JSON.parse(result.text) as { id_token?: unknown } | null)
+      ?.id_token;
   } catch {
-    throw new ApiError("unauthorized", SIGN_IN_FAILED);
+    idToken = undefined;
   }
-  const claims = decodeClaims(body?.id_token);
-  if (!claims) throw new ApiError("unauthorized", SIGN_IN_FAILED);
+  const claims = decodeClaims(idToken);
+  if (!claims) {
+    Logger.log("Google ID token missing or unreadable");
+    throw new ApiError(
+      "unauthorized",
+      "Google approved the sign-in, but its ID token was missing or could not be read. Please try again, and report this if it keeps happening.",
+    );
+  }
 
   const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
   const nowSeconds = Date.now() / 1000;
@@ -242,8 +328,12 @@ function exchangeCode(
   const email = normalizeEmail(claims.email);
   if (!email) problems.push("email");
   if (problems.length > 0) {
+    // Names of the checks only, never the values
     Logger.log(`Google ID token rejected: ${problems.join(", ")}`);
-    throw new ApiError("unauthorized", SIGN_IN_FAILED);
+    throw new ApiError(
+      "unauthorized",
+      `Google's ID token was rejected (failed checks: ${problems.join(", ")}). Please try again, and report this if it keeps happening.`,
+    );
   }
   return email;
 }

@@ -18,6 +18,8 @@ packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project
   src/api/                    #   Web App JSON API: router (doGet/doPost), auth (API_KEY), site (BUDGET_SITE guard: wrong_site), handlers, serialize (DTOs)
   src/api/google-auth.ts, sessions.ts, access.ts  # Google sign-in (oauthCallback/oauthClaim, token exchange), sessions, sharing roles
   src/api/auth-menu.ts        #   Sheet menu "Get app link" and "Sign out all devices"
+  src/api/sign-in-check.ts    #   checkGoogleSignIn (menu / editor): permissions, Script Properties, token endpoint probe
+  src/api/deployment.ts       #   the /exec URL: WEB_APP_URL, else the built-in deployment ID; never ScriptApp getUrl()
   src/util/budgeting.util.ts  #   Receipt import (recordReceiptsCore), transaction sheet creation, splitTransaction (N children)
   src/util/receipt-rules.util.ts, global-variables-setup.util.ts  # load/validate ReceiptRules; setupAddOptionalGlobalVariables
   src/api/receipt-rules-handlers.ts  #   fetchReceiptEmails (read-only), getReceiptRules, saveReceiptRules
@@ -27,7 +29,7 @@ packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project
   src/util/a1.util.ts         #   A1 notation helpers shared by the Variables setup utilities
   src/util/util.ts, spreadsheet-util.util.ts
   src/models/                 #   receipt-info, thread-info, thread-list (Gmail parsing)
-  scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer); BUDGET_SITE / --site bakes the site (build-site.ts)
+  scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer); BUDGET_SITE / --site bakes the site, GAS_DEPLOYMENT_ID (optional, never printed) the deployment (build-site.ts)
   test/*.test.ts              #   Vitest characterization tests
   test/gas-mocks/             #   In-memory SpreadsheetApp / GmailApp / Logger / PropertiesService / LockService / ContentService / Utilities / CacheService / UrlFetchApp / Session / ScriptApp / HtmlService mocks; google-oauth.ts = fake Google token endpoint (tests and demo only)
   test/fixtures/              #   Shared pure-data fixtures: receipts.ts (sample emails + expected parse results), sheets.ts (demo/sample sheet data)
@@ -61,13 +63,13 @@ packages/budget-web/          # @budget/web: React 19 + Vite + Tailwind v4 PWA (
   src/lib/site.ts             #   SITE (prod|test, from VITE_SITE) and storageName(): every localStorage key / IndexedDB name goes through it (test site: "budget-test" prefix; prod names unchanged)
   src/lib/site-build.ts       #   per-site build settings for vite.config.ts: base path, manifest (separate PWA), Workbox cacheId, prod's /test/ navigation denylist, index.html labels
   scripts/publish-pages.sh    #   deploy-only: publishes one site's build to gh-pages, touching only its own subtree (tested by scripts/publish-pages.test.ts)
-.github/workflows/deploy.yml   # Deploy on push: deploy-budget-sheet -> environment "production" (real sheet's GAS + Pages root); deploy-budget-sheet-test -> "test" (test sheet's GAS + /test/). Order: checks, clasp push + deploy -i, web build, publish to gh-pages
+.github/workflows/deploy.yml   # Deploy on push: deploy-budget-sheet -> environment "production" (real sheet's GAS + Pages root); main -> "test" (test sheet's GAS + /test/). Order: checks, clasp push + deploy -i, web build, publish to gh-pages
 gh-pages (branch)             # Pages source "Deploy from a branch": prod at the root, test site under test/, .nojekyll. Written only by deploy.yml
 ```
 
 Paths such as `src/`, `test/`, `scripts/` in the rules below are relative to `packages/budget-scripts-gas/` unless stated otherwise.
 
-**Status:** the GAS API (`web-plan.md` Step 2) and `packages/budget-web` (`@budget/web`, Steps 3-4) are implemented. Run the web app with `pnpm --filter @budget/web run dev`; `vite preview` serves the production build under `/gas-budget-scripts/` (`VITE_SITE=test` builds the test site for `/gas-budget-scripts/test/`). CI deploys from the deploy branches (`.github/workflows/deploy.yml`, README "Release process"). Package-scoped commands: `pnpm --filter @budget/scripts-gas run <script>`. Root `push`/`start`/`login`/`open`/`pull`/`connect` delegate to the GAS package. Update this section as packages land.
+**Status:** the GAS API (`web-plan.md` Step 2) and `packages/budget-web` (`@budget/web`, Steps 3-4) are implemented. Run the web app with `pnpm --filter @budget/web run dev`; `vite preview` serves the production build under `/gas-budget-scripts/` (`VITE_SITE=test` builds the test site for `/gas-budget-scripts/test/`). CI deploys test from `main` and production from `deploy-budget-sheet` (`.github/workflows/deploy.yml`, README "Release process"). Package-scoped commands: `pnpm --filter @budget/scripts-gas run <script>`. Root `push`/`start`/`login`/`open`/`pull`/`connect` delegate to the GAS package. Update this section as packages land.
 
 ---
 
@@ -93,11 +95,11 @@ The scripts below change the user's **live** Google Apps Script project and spre
 
 - `pnpm run push`, `pnpm start` (runs `clasp push --watch`), `pnpm run login`, `pnpm run connect`, `pnpm exec clasp ...` (`push`, `deploy`, `undeploy`, `run`, ...).
 - Anything that calls a deployed `/exec` URL.
-- **Deploys (CI):** never push, merge into, or force-push `deploy-budget-sheet`, `deploy-budget-sheet-test`, or `gh-pages`; never trigger, re-run, or cancel the deploy workflow (`gh workflow run`, `gh run rerun`, `gh run cancel`, the Actions UI or API); never read, set, or delete repository or environment secrets/variables (`gh secret`, `gh variable`, the API). A push to a deploy branch immediately pushes and redeploys that sheet's Apps Script project and publishes its site. Never run `scripts/publish-pages.sh` against the real remote (its tests use throwaway local repos).
+- **Deploys (CI):** never push, merge into (including merging a pull request), or force-push `main`, `deploy-budget-sheet`, or `gh-pages`; never trigger, re-run, or cancel the deploy workflow (`gh workflow run`, `gh run rerun`, `gh run cancel`, the Actions UI or API); never read, set, or delete repository or environment secrets/variables (`gh secret`, `gh variable`, the API). A push to `main` (test) or `deploy-budget-sheet` (production) immediately pushes and redeploys that sheet's Apps Script project and publishes its site. Never run `scripts/publish-pages.sh` against the real remote (its tests use throwaway local repos).
 
 Never edit `dist/` by hand (it is generated and gitignored). Do not commit unless asked.
 
-Branches: `main` is development and is used with a **test** budget sheet. `deploy-budget-sheet` is production (real sheet, site root) and `deploy-budget-sheet-test` deploys the test sheet and the `/test/` site; pushing either deploys automatically (see the rule above). `gh-pages` holds the published sites. Only the owner pushes these branches.
+Branches: `main` is development and deploys the **test** budget sheet and the `/test/` site. `deploy-budget-sheet` is production (real sheet, site root). Pushing or merging to either deploys automatically (see the rule above). `gh-pages` holds the published sites. Only the owner pushes these branches.
 
 Test site isolation (keep it when changing the web app): new localStorage keys / IndexedDB names must go through `storageName()` in `packages/budget-web/src/lib/site.ts` (`src/lib/site.test.ts` fails otherwise); prod names never change. The API refuses requests whose `site` does not match the sheet's `BUDGET_SITE` Script Property (`src/api/site.ts`, error `wrong_site`).
 

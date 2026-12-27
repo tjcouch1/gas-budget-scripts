@@ -18,13 +18,19 @@
  * 4. Supports `--watch` for rebuild-on-save and `--clasp` for live-syncing to Google Apps Script.
  * 5. Bakes the budget site into the bundle: `BUDGET_SITE=prod|test` or `--site=prod|test`
  *    (scripts/build-site.ts). Unset means prod unless the Script Property `BUDGET_SITE` says test.
+ * 6. Bakes in the optional `GAS_DEPLOYMENT_ID` for "Get app link" and never prints it.
  */
 
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as esbuild from "esbuild";
-import { buildSiteDefine, resolveBuildSite } from "./build-site.ts";
+import {
+  buildDeploymentIdDefine,
+  buildSiteDefine,
+  resolveBuildDeploymentId,
+  resolveBuildSite,
+} from "./build-site.ts";
 
 /** Directory where clasp-ready build artifacts are emitted */
 const distDir = path.resolve("dist");
@@ -150,6 +156,11 @@ async function run(): Promise<void> {
     `Budget site baked into the build: ${site || "(unset: prod unless the Script Property BUDGET_SITE is test)"}`,
   );
 
+  const deploymentId = resolveBuildDeploymentId(process.env);
+  console.log(
+    `Web app deployment ID baked into the build: ${deploymentId ? "yes" : "no (Get app link needs the Script Property WEB_APP_URL)"}`,
+  );
+
   ensureDistDir();
   copyManifest();
 
@@ -166,7 +177,10 @@ async function run(): Promise<void> {
     target: "es2019",
     // Keep unminified so code is human-readable and inspectable on script.google.com
     minify: false,
-    define: buildSiteDefine(site),
+    define: {
+      ...buildSiteDefine(site),
+      ...buildDeploymentIdDefine(deploymentId),
+    },
     // Output is written in onEnd so the GAS footer can be regenerated from the current
     // exports of src/index.ts on every (re)build, including in --watch mode.
     write: false,

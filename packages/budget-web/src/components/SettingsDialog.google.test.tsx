@@ -3,7 +3,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryKeyValueStore } from "../crypto/kv-store.ts";
 import { createServices } from "../services.ts";
-import { CLIENT_ID, fakeGas, GAS, SESSION } from "../test/fake-gas-auth.ts";
+import {
+  CLIENT_ID,
+  fakeGas,
+  GAS,
+  OTHER_GAS,
+  SESSION,
+} from "../test/fake-gas-auth.ts";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 
 async function setup(
@@ -11,6 +17,7 @@ async function setup(
     mode?: { apiKey: boolean; google: boolean };
     signedIn?: boolean;
     initialUrl?: string;
+    fetchImpl?: typeof fetch;
   } = {},
 ) {
   const gas = fakeGas();
@@ -19,7 +26,7 @@ async function setup(
   const services = createServices({
     vaultStore: new MemoryKeyValueStore(),
     cacheStore: new MemoryKeyValueStore(),
-    fetchImpl: gas.fetchImpl as unknown as typeof fetch,
+    fetchImpl: options.fetchImpl ?? (gas.fetchImpl as unknown as typeof fetch),
     navigate,
   });
   if (options.signedIn)
@@ -30,16 +37,24 @@ async function setup(
       role: "editor",
     });
   const onChanged = vi.fn();
+  const onClose = vi.fn();
   render(
     <SettingsDialog
       services={services}
-      onClose={() => {}}
+      onClose={onClose}
       onChanged={onChanged}
       onOpenVariables={() => {}}
       initialUrl={options.initialUrl}
     />,
   );
-  return { gas, services, navigate, onChanged, user: userEvent.setup() };
+  return {
+    gas,
+    services,
+    navigate,
+    onChanged,
+    onClose,
+    user: userEvent.setup(),
+  };
 }
 
 describe("SettingsDialog: Google sign-in", () => {
@@ -116,6 +131,95 @@ describe("SettingsDialog: Google sign-in", () => {
     expect(
       await screen.findByRole("button", { name: "Sign in with Google" }),
     ).toBeInTheDocument();
+  });
+
+  describe("an app link pasted into the Web app URL field", () => {
+    const link = (gas: string) =>
+      `https://app.example.com/budget/test/#gas=${encodeURIComponent(gas)}`;
+    const field = () => screen.getByLabelText("Web app URL");
+    const paste = async (
+      user: ReturnType<typeof userEvent.setup>,
+      text: string,
+    ) => {
+      await user.click(field());
+      await user.paste(text);
+    };
+
+    it("becomes the web app URL inside it, with its short ID shown", async () => {
+      const { user } = await setup();
+      await paste(user, link(GAS));
+      await waitFor(() => expect(field()).toHaveValue(GAS));
+      expect(await screen.findByTestId("script-id")).toHaveTextContent("…TEST");
+      expect(
+        await screen.findByRole("button", { name: "Sign in with Google" }),
+      ).toBeVisible();
+    });
+
+    it("for the saved script: no warning", async () => {
+      const { user } = await setup({ signedIn: true });
+      await paste(user, link(GAS));
+      await waitFor(() => expect(field()).toHaveValue(GAS));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("for a different script: warns, and keeping the current one clears the field", async () => {
+      const { user, gas, onClose } = await setup({ signedIn: true });
+      await paste(user, link(OTHER_GAS));
+      const warning = await screen.findByRole("alertdialog", {
+        name: /different budget script/i,
+      });
+      expect(warning).toHaveTextContent("…TEST → …OTHER");
+      // Nothing is sent to the other script before the person agrees
+      expect(gas.sent.every((s) => s.url === GAS)).toBe(true);
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(field()).toHaveValue("");
+      // Escape closed only the warning
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("for a different script: replacing fills the field, and saves nothing yet", async () => {
+      const { user, services } = await setup({ signedIn: true });
+      await paste(user, link(OTHER_GAS));
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Replace with the new script",
+        }),
+      );
+      expect(field()).toHaveValue(OTHER_GAS);
+      expect((await services.vault.load())?.gasWebAppUrl).toBe(GAS);
+    });
+
+    it("with an invalid target is left as typed and refused", async () => {
+      const { user } = await setup();
+      const bad = link("https://evil.example.com/macros/s/x/exec");
+      await paste(user, bad);
+      expect(field()).toHaveValue(bad);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /URL must look like/,
+      );
+    });
+  });
+
+  it("explains likely causes when the URL cannot be reached", async () => {
+    const { user } = await setup({
+      fetchImpl: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+    await user.type(screen.getByLabelText("Web app URL"), GAS);
+    const expected = async () => {
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(/Could not reach this web app URL/);
+      expect(alert).toHaveTextContent(/deployment/);
+      expect(alert).toHaveTextContent(/access is not "Anyone"/);
+      expect(alert).toHaveTextContent(/offline/);
+      expect(alert).toHaveTextContent(/Failed to fetch/);
+    };
+    // Without pressing anything: otherwise the Google button would just be missing
+    await expected();
+    await user.type(screen.getByLabelText("API key"), "k");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    await expected();
   });
 
   it("shows who is signed in and signs this device out", async () => {

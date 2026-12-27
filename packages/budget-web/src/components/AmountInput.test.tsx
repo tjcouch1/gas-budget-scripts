@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { stubTouchDevice } from "../test/media.ts";
 import { AmountInput, hasFormulaChars } from "./AmountInput.tsx";
 
 function Harness({ initial = "" }: { initial?: string }) {
@@ -28,6 +29,9 @@ describe("hasFormulaChars", () => {
 });
 
 describe("AmountInput", () => {
+  beforeEach(() => void stubTouchDevice());
+  afterEach(() => vi.unstubAllGlobals());
+
   it("uses the decimal keyboard with a full-keyboard button", () => {
     render(<Harness initial="12.34" />);
     expect(input()).toHaveAttribute("inputmode", "decimal");
@@ -95,6 +99,36 @@ describe("AmountInput", () => {
     await user.type(input(), "+3");
     await user.click(screen.getByText("elsewhere"));
     expect(input()).toHaveAttribute("inputmode", "text");
+    expect(button()).toBeNull();
+  });
+});
+
+describe("AmountInput without a touch keyboard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has no button and reserves no room for it on a desktop", () => {
+    stubTouchDevice(false);
+    render(<Harness initial="12.34" />);
+    expect(button()).toBeNull();
+    expect(input()).not.toHaveClass("pr-12");
+    expect(input()).toHaveAttribute("inputmode", "decimal");
+  });
+
+  it("has no button when matchMedia is unavailable", () => {
+    vi.stubGlobal("matchMedia", undefined);
+    render(<Harness initial="12.34" />);
+    expect(button()).toBeNull();
+    expect(input()).not.toHaveClass("pr-12");
+  });
+
+  it("follows changes of the pointer", () => {
+    const setTouch = stubTouchDevice(false);
+    render(<Harness initial="12.34" />);
+    expect(button()).toBeNull();
+    act(() => setTouch(true));
+    expect(button()).not.toBeNull();
+    expect(input()).toHaveClass("pr-12");
+    act(() => setTouch(false));
     expect(button()).toBeNull();
   });
 });

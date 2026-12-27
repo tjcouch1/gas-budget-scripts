@@ -105,6 +105,8 @@ pnpm run push:test                 # any shell, including PowerShell and cmd (bu
 
 Any other value fails the build.
 
+The build also takes an optional `GAS_DEPLOYMENT_ID` (the deployment ID only, not a URL), which "Get app link" uses. CI passes the environment's secret; the build never prints it. After a manual push without it, set the Script Property `WEB_APP_URL` instead.
+
 ### Web app (PWA)
 
 ```bash
@@ -113,7 +115,7 @@ pnpm --filter @budget/web run build     # tsc + vite build -> packages/budget-we
 pnpm --filter @budget/web run preview   # serve the production build
 ```
 
-The web app asks for the Apps Script web app URL in its Settings dialog, then signs in with Google (see [Google sign-in](#google-sign-in)) or takes the API key, and stores the session or key encrypted on the device; nothing secret is in the bundle. `pnpm install` (and `build`) generate `packages/budget-web/public/licenses.html` (open source licenses, gitignored). Publishing is done by CI from the deploy branches; see [Release process](#release-process).
+The web app asks for the Apps Script web app URL in its Settings dialog, then signs in with Google (see [Google sign-in](#google-sign-in)) or takes the API key, and stores the session or key encrypted on the device; nothing secret is in the bundle. `pnpm install` (and `build`) generate `packages/budget-web/public/licenses.html` (open source licenses, gitignored). Publishing is done by CI from `main` (test) and `deploy-budget-sheet` (production); see [Release process](#release-process).
 
 ### Google sign-in
 
@@ -123,6 +125,17 @@ Each person signs in to the web app with their own Google account instead of sha
 - **Roles:** the owner (the Google account the script runs as, whose Gmail is read) can do everything and is the only one who sees email bodies in Customize variables. Editors can do everything else, including importing receipts; their email preview shows senders and subjects only. Viewers can only read.
 - **Sessions** last until unused for `AUTH_SESSION_IDLE_DAYS` (default 180) days, sliding on every use. Settings → **Sign out this device** ends one session. The sheet menu **Budgeting → Sign out all devices** ends every session (it bumps `AUTH_EPOCH`). The session store keeps at most 100 sessions in Script Properties (only hashes of the tokens).
 - **App link:** the sheet menu **Budgeting → Get app link** shows (and writes next to the in-sheet menu item) a link to the app with this sheet's `/exec` URL in the `#gas=` fragment, the deployment's short ID (the last 6 characters of the deployment ID, e.g. `…abc123`) and the warning "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf." Open it on a phone and the URL is filled in for you, but only when no URL is saved on that device yet; the app removes it from the address bar. A link to a **different** script than the saved one shows a warning with both short IDs and keeps the current script unless you confirm the replacement: a crafted link could otherwise send your sign-in to someone else's script, which could then act as you on your budget. Settings (next to the URL and **Sign in with Google**) and the "Continue" hand-off page show the short ID of the script you are signing in to; it must match what "Get app link" shows in your own sheet.
+  The link never guesses the deployment: it uses the Script Property `WEB_APP_URL` if set, else the deployment ID built in by CI, else it tells you to set `WEB_APP_URL`. You can also paste the whole link into the **Web app URL** field in Settings.
+
+**Troubleshooting**
+
+- **Sign-in fails:** the app shows the reason and what to do. To test the setup, the owner runs `checkGoogleSignIn` in the sheet's Apps Script editor (Run, then approve **every** permission; the report opens as a dialog in the sheet's own tab, and is in the execution log) or uses **Budgeting → Check Google sign-in**. It lists each setting as OK, PROBLEM or NOTE and never shows the client secret.
+  - "does not have permission to contact Google": run it in the editor, signed in as the account that deployed the web app, and tick every permission.
+  - `invalid_client`: copy the client ID and secret again into `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`.
+  - `redirect_uri_mismatch`: add `APP_URL` to the OAuth client's Authorized redirect URIs, exactly, with the trailing `/`. The check cannot always detect this one.
+  - `invalid_grant`: the one-time code expired or was used; sign in again.
+- **"Could not reach this web app URL":** the URL is wrong or not a current deployment, its access is not **Anyone**, or the device is offline. Copy the URL from Deploy → Manage deployments.
+- **"Get app link" has the wrong or no deployment:** set `WEB_APP_URL` to the `/exec` URL the app uses. Its last 6 characters before `/exec` are the short ID.
 
 Setting it up (Google Cloud, Script Properties, permissions and the `AUTH_MODE` rollout) is part of the [setup checklist](#setup-checklist-owner-in-this-order), sections G to J.
 
@@ -139,7 +152,7 @@ Setting it up (Google Cloud, Script Properties, permissions and the `AUTH_MODE` 
 | `AUTH_SESSION_MAX_DAYS`  | optional absolute cap from sign-in, default `0` (none)                                                                                                                                                                                  |
 | `AUTH_ACL_CACHE_SECONDS` | optional, default `600`                                                                                                                                                                                                                 |
 | `OAUTH_REDIRECT_URIS`    | optional extra redirect URIs, comma-separated (e.g. `http://localhost:5173/`)                                                                                                                                                           |
-| `WEB_APP_URL`            | optional `/exec` URL for "Get app link" if it can't find the deployment URL itself                                                                                                                                                      |
+| `WEB_APP_URL`            | optional `/exec` URL for "Get app link"; wins over the deployment ID built in by CI. Needed after manual pushes                                                                                                                         |
 
 `AUTH_EPOCH` and the `auth.session.*` entries are written by the script; leave them alone (delete `auth.session.*` entries only to revoke).
 
@@ -204,21 +217,21 @@ Tests run against in-memory mocks of the Apps Script globals (`SpreadsheetApp`, 
 
 ## Release process
 
-Releases are deployed by CI (`.github/workflows/deploy.yml`). Each push to a deploy branch deploys one environment, end to end:
+Releases are deployed by CI (`.github/workflows/deploy.yml`). Each push or merge to one of these branches deploys one environment, end to end:
 
-| Push to                    | GitHub environment | Apps Script project     | Site                                                  |
-| -------------------------- | ------------------ | ----------------------- | ----------------------------------------------------- |
-| `deploy-budget-sheet`      | `production`       | the real sheet's script | `https://tjcouch1.github.io/gas-budget-scripts/`      |
-| `deploy-budget-sheet-test` | `test`             | the test sheet's script | `https://tjcouch1.github.io/gas-budget-scripts/test/` |
+| Push to               | GitHub environment | Apps Script project     | Site                                                  |
+| --------------------- | ------------------ | ----------------------- | ----------------------------------------------------- |
+| `main`                | `test`             | the test sheet's script | `https://tjcouch1.github.io/gas-budget-scripts/test/` |
+| `deploy-budget-sheet` | `production`       | the real sheet's script | `https://tjcouch1.github.io/gas-budget-scripts/`      |
 
-A run does, in order: format/lint/typecheck/test/build → `clasp push --force` (the script's HEAD code: menu, triggers, custom formulas) → `clasp deploy --deploymentId <id>` (a new version, same `/exec` URL) → builds the web app for that site (`VITE_SITE=prod|test`) → publishes it to the `gh-pages` branch. If the GAS part fails, nothing is published and the site keeps its previous build. There is no approval step: the branch rules of the two environments are the gate, and only the owner pushes these branches (agents never do, see `AGENTS.md` §2). e2e tests run in `ci.yml`, so merge only a green `main`.
+A run does, in order: format/lint/typecheck/test/build → `clasp push --force` (the script's HEAD code: menu, triggers, custom formulas) → `clasp deploy --deploymentId <id>` (a new version, same `/exec` URL) → builds the web app for that site (`VITE_SITE=prod|test`) → publishes it to the `gh-pages` branch. If the GAS part fails, nothing is published and the site keeps its previous build. There is no approval step: the branch rules of the two environments are the gate, and only the owner pushes or merges to these branches (agents never do, see `AGENTS.md` §2). e2e tests run in `ci.yml` and the deploy does not wait for them, so merge only green pull requests.
 
-**To release:** try the change on `main` (locally against the test sheet, or `pnpm run demo`), then
+**Several merges in a row:** one run per branch at a time. A run in progress finishes, and of the runs waiting behind it only the newest is kept, so the site ends on the newest commit. Re-running an old run deploys that old commit. Each deploy uses one of the script's 200 versions (see the pruning note below).
+
+**To release:** try the change with `pnpm run demo`, merge its pull request into `main` (this deploys the test sheet and `/test/`), check <https://tjcouch1.github.io/gas-budget-scripts/test/> on the phone, then
 
 ```bash
-git push origin main:deploy-budget-sheet-test   # test sheet + /test/ (fast-forward; or merge main into it)
-# check https://tjcouch1.github.io/gas-budget-scripts/test/ on the phone
-git push origin main:deploy-budget-sheet        # real sheet + site root
+git push origin main:deploy-budget-sheet   # real sheet + site root
 ```
 
 After a release that changes variables, run the setup helpers in that sheet's Apps Script editor as before: `setupAddOptionalSheetVariables` (per-sheet `EnvelopesStart`, `EnvelopesMax`, `PaidWithStart`, `PaidWithMax`; see [`web-plan.md`](web-plan.md) §0.A) and `setupAddOptionalGlobalVariables` (for example `ReceiptRules`; see [Receipt rules](#receipt-rules-and-customize-variables)).
@@ -262,10 +275,10 @@ Do these in order. Prod keeps working at every step: it keeps its `/exec` URL, i
 
 7. **Environments** (Settings → Environments → New environment), no required reviewers:
    - `production`: Deployment branches and tags → **Selected branches** → `deploy-budget-sheet`. Environment secrets: `CLASPRC_JSON` (from `~/clasp-ci-production.json`), `GAS_SCRIPT_ID`, `GAS_DEPLOYMENT_ID` (real sheet).
-   - `test`: Selected branches → `deploy-budget-sheet-test`. The same three secrets with the test sheet's values (`~/clasp-ci-test.json`).
+   - `test`: Selected branches → `main`. The same three secrets with the test sheet's values (`~/clasp-ci-test.json`).
    - Secrets, not variables, so the IDs are masked in the public logs. Don't create repository-level secrets with these names.
 8. **`github-pages` environment** (exists already): Deployment branches → add `gh-pages` (the branch-source Pages build runs on it).
-9. **Ruleset** (Settings → Rules → Rulesets → New branch ruleset): target `gh-pages`, enforcement Active, enable **Restrict deletions** and **Block force pushes**, no bypass list. Don't require pull requests there (the workflow pushes to it). Optionally add the same two rules for `deploy-budget-sheet` and `deploy-budget-sheet-test`.
+9. **Ruleset** (Settings → Rules → Rulesets → New branch ruleset): target `gh-pages`, enforcement Active, enable **Restrict deletions** and **Block force pushes**, no bypass list. Don't require pull requests there (the workflow pushes to it). Optionally add the same two rules for `main` and `deploy-budget-sheet`.
 
 **E. First prod deploy through the new workflow (same prod code)**
 
@@ -274,9 +287,9 @@ Do these in order. Prod keeps working at every step: it keeps its `/exec` URL, i
 
 **F. Bring the new code to `main` and the test site**
 
-12. Merge PR #11 into `main`. Then retarget PR #12 to `main` and merge it.
-13. Create the test deploy branch from `main` and push it: `git push origin main:deploy-budget-sheet-test`. This deploys the test sheet's script (built for the test site, so the sheet needs no `BUDGET_SITE` property) and publishes `/test/`.
-14. Authorize the new permissions on the **test** sheet: open its Apps Script editor, pick any function (e.g. `logVariables`) in the Run dropdown, run it and approve (calling Google's token endpoint, showing dialogs). Until then the web app can't use them.
+12. Merge the pull requests with the new code into `main`.
+13. Each merge to `main` starts a test deploy; wait for the newest **Deploy** run to finish. It deploys the test sheet's script (built for the test site, so the sheet needs no `BUDGET_SITE` property) and publishes `/test/`.
+14. Authorize the new permissions on the **test** sheet: open its Apps Script editor, pick `checkGoogleSignIn` in the Run dropdown, run it and approve **every** permission (calling Google's token endpoint, showing dialogs). Until then the web app can't use them.
 15. Install the test site: on each phone open the prod site once (it picks up the service worker that leaves `/test/` alone; tap Update if offered), then open `https://tjcouch1.github.io/gas-budget-scripts/test/`, Add to Home Screen, and in Settings enter the **test** sheet's `/exec` URL and API key (`AUTH_MODE` is still unset, so the API key works as before).
 
 **G. Google sign-in: Google Cloud (once, for both sites)**
@@ -308,7 +321,7 @@ Do these in order. Prod keeps working at every step: it keeps its `/exec` URL, i
 ### Maintenance
 
 - **Apps Script versions (max 200 per script).** Every deploy creates a version. The workflow warns above 180 and stops at 199. To prune: open that sheet's Apps Script editor → **Project history** (clock icon) → select old versions → **Bulk delete versions**. A version that a deployment uses cannot be deleted; keep the last few for rollback. Longer term, see [Split the Apps Script into a private project and a thin sheet-bound script](https://github.com/tjcouch1/gas-budget-scripts/issues/13).
-- **Rollback.** `/exec`: Deploy → Manage deployments → Edit → pick the previous version. HEAD code and site: revert the commit on the deploy branch and push. One site's files on `gh-pages` can also be rolled back with `git revert` of its publish commit (it touches only that site).
+- **Rollback.** `/exec`: Deploy → Manage deployments → Edit → pick the previous version. HEAD code and site: revert the commit on `main` (test) or `deploy-budget-sheet` (production) and push. One site's files on `gh-pages` can also be rolled back with `git revert` of its publish commit (it touches only that site).
 - **CI fails with `invalid_grant` or 401:** the token was revoked or unused for 6 months. Repeat checklist step 6 for that environment and replace its `CLASPRC_JSON`.
 - **Before 2027-03-01:** Google turns off clasp's built-in OAuth client then, and the tokens above stop working ([Migrate CI clasp credentials to our own OAuth clients before 2027-03-01](https://github.com/tjcouch1/gas-budget-scripts/issues/14)). Migrate each environment to its own OAuth client (not done yet): one Google Cloud project per sheet, Google Auth Platform → Audience External and **In production** (a "Testing" app's tokens expire after 7 days) → Clients → Desktop app → download the JSON, then `clasp -A ~/clasp-ci-<env>.json login --creds <client>.json` and replace that environment's `CLASPRC_JSON`.
 - **Manual push still works** for development against the test sheet (`pnpm run push:test`, then Deploy → Manage deployments → Edit → New version); see [Manual Push](#manual-push).
@@ -324,7 +337,6 @@ Do these in order. Prod keeps working at every step: it keeps its `/exec` URL, i
 
 ## Branches
 
-- `main` - Active development. Use with a test budget sheet. Never deploys.
+- `main` - Active development. A push or merge deploys the test sheet's script and `/test/`.
 - `deploy-budget-sheet` - Production. A push deploys the real sheet's script and the site root.
-- `deploy-budget-sheet-test` - Test. A push deploys the test sheet's script and `/test/`.
 - `gh-pages` - Published sites, written only by the deploy workflow.
