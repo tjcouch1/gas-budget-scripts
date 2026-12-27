@@ -1,21 +1,22 @@
 # Deploys one environment per push (README "Release process"):
-#   deploy-budget-sheet      -> environment "production": real sheet's script + the site root
-#   deploy-budget-sheet-test -> environment "test":       test sheet's script + /test/
+#   main                -> environment "test":       test sheet's script + /test/
+#   deploy-budget-sheet -> environment "production": real sheet's script + the site root
 # Order: checks -> GAS push + redeploy -> web build (this run only) -> publish to gh-pages.
 # If the GAS step fails, the site keeps its previous build. Each site's publish writes only its
 # own files on gh-pages (packages/budget-web/scripts/publish-pages.sh).
 #
-# AGENTS.md: agents never push the deploy branches, run or re-run this workflow, or touch its
+# AGENTS.md: agents never push or merge to these branches, run or re-run this workflow, or touch its
 # secrets/variables.
 name: Deploy
 
 on:
   push:
-    branches: [deploy-budget-sheet, deploy-budget-sheet-test]
+    branches: [main, deploy-budget-sheet]
   workflow_dispatch:
 
-# One run at a time per branch; a newer run waits (and replaces an older pending one, which is
-# fine: the newer commit contains it). Prod and test use different groups so neither cancels the
+# One run at a time per branch. A run in progress finishes (cancelling could leave the script and
+# the site on different versions); of the waiting runs only the newest is kept, so several quick
+# merges to main end on the newest commit. Prod and test use different groups so neither cancels the
 # other; their gh-pages publishes touch disjoint paths and retry on a non-fast-forward.
 concurrency:
   group: deploy-${{ github.ref_name }}
@@ -36,9 +37,9 @@ jobs:
         run: |
           case "$GITHUB_REF" in
             refs/heads/deploy-budget-sheet) env=production; site=prod ;;
-            refs/heads/deploy-budget-sheet-test) env=test; site=test ;;
+            refs/heads/main) env=test; site=test ;;
             *)
-              echo "::error::Deploys run only from deploy-budget-sheet or deploy-budget-sheet-test, not $GITHUB_REF"
+              echo "::error::Deploys run only from main (test) or deploy-budget-sheet (production), not $GITHUB_REF"
               exit 1
               ;;
           esac
@@ -62,7 +63,7 @@ jobs:
           node-version-file: package.json
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # e2e runs in ci.yml; deploy branches are merges of a green main.
+      # e2e runs in ci.yml on the pull request; merge only green ones.
       - run: pnpm run format:check
       - run: pnpm run lint
       - run: pnpm run typecheck
