@@ -129,7 +129,7 @@ Each person signs in to the web app with their own Google account instead of sha
 
 **Troubleshooting**
 
-- **Sign-in fails:** the app shows the reason and what to do. To test the setup, the owner runs `checkGoogleSignIn` in the sheet's Apps Script editor (Run, then approve **every** permission; the report opens as a dialog in the sheet's own tab, and is in the execution log) or uses **Budgeting → Check Google sign-in**. It lists each setting as OK, PROBLEM or NOTE and never shows the client secret.
+- **Sign-in fails:** the app shows the reason and what to do. To test the setup, the owner runs `checkGoogleSignIn` in the sheet's Apps Script editor (Run, then approve **every** permission; the report opens as a message box in the sheet's own tab, and is in the execution log) or uses **Budgeting → Check Google sign-in**. It lists each setting as OK, PROBLEM or NOTE and never shows the client secret.
   - "does not have permission to contact Google": run it in the editor, signed in as the account that deployed the web app, and tick every permission.
   - `invalid_client`: copy the client ID and secret again into `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`.
   - `redirect_uri_mismatch`: add `APP_URL` to the OAuth client's Authorized redirect URIs, exactly, with the trailing `/`. The check cannot always detect this one.
@@ -289,7 +289,7 @@ Do these in order. Prod keeps working at every step: it keeps its `/exec` URL, i
 
 12. Merge the pull requests with the new code into `main`.
 13. Each merge to `main` starts a test deploy; wait for the newest **Deploy** run to finish. It deploys the test sheet's script (built for the test site, so the sheet needs no `BUDGET_SITE` property) and publishes `/test/`.
-14. Authorize the new permissions on the **test** sheet: open its Apps Script editor, pick `checkGoogleSignIn` in the Run dropdown, run it and approve **every** permission (calling Google's token endpoint, showing dialogs). Until then the web app can't use them.
+14. Authorize the new permissions on the **test** sheet: open its Apps Script editor, pick `checkGoogleSignIn` in the Run dropdown, run it and approve **every** permission (the new one is "Connect to an external service", for Google's token endpoint). Until then the web app can't use them.
 15. Install the test site: on each phone open the prod site once (it picks up the service worker that leaves `/test/` alone; tap Update if offered), then open `https://tjcouch1.github.io/gas-budget-scripts/test/`, Add to Home Screen, and in Settings enter the **test** sheet's `/exec` URL and API key (`AUTH_MODE` is still unset, so the API key works as before).
 
 **G. Google sign-in: Google Cloud (once, for both sites)**

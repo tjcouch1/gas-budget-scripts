@@ -32,7 +32,7 @@ packages/budget-scripts-gas/  # @budget/scripts-gas: container-bound GAS project
   scripts/build.ts            #   esbuild bundler -> dist/index.js (+ top-level GAS function footer); BUDGET_SITE / --site bakes the site, GAS_DEPLOYMENT_ID (optional, never printed) the deployment (build-site.ts)
   scripts/deploy-version.ts   #   deploy-only: new Apps Script version only when dist/ changed (logic and tests: deploy-version-plan.ts, test/deploy-version.test.ts)
   test/*.test.ts              #   Vitest characterization tests
-  test/gas-mocks/             #   In-memory SpreadsheetApp / GmailApp / Logger / PropertiesService / LockService / ContentService / Utilities / CacheService / UrlFetchApp / Session / ScriptApp / HtmlService mocks; google-oauth.ts = fake Google token endpoint (tests and demo only)
+  test/gas-mocks/             #   In-memory SpreadsheetApp / GmailApp / Logger / PropertiesService / LockService / ContentService / Utilities / CacheService / UrlFetchApp / Session / ScriptApp mocks; google-oauth.ts = fake Google token endpoint (tests and demo only)
   test/fixtures/              #   Shared pure-data fixtures: receipts.ts (sample emails + expected parse results), sheets.ts (demo/sample sheet data)
   dev/, scripts/dev-server.ts #   Local demo backend: real doPost/doGet on the mocks + HTTP server (`pnpm run demo`), bundled to .demo/ (gitignored)
   appsscript.json             #   GAS manifest (copied to dist/ by the build)

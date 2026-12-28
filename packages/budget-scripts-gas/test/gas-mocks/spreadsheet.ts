@@ -503,10 +503,6 @@ export class MockUi {
   alert(message: string) {
     this.alerts.push(message);
   }
-  dialogs: { html: string; title: string }[] = [];
-  showModalDialog(output: { getContent(): string }, title: string) {
-    this.dialogs.push({ html: output.getContent(), title });
-  }
 }
 
 export class MockSpreadsheetApp {

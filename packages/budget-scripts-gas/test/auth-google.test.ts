@@ -3,6 +3,8 @@
  * Google sign-in and sessions (README "Google sign-in"): the API called through `doPost` with the
  * mocks, Google's token endpoint answered by `FakeGoogleOAuth` via the `UrlFetchApp` mock.
  */
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chasePurchaseEmail } from "./fixtures/receipts";
 import {
@@ -1064,21 +1066,11 @@ describe("sheet menu: sign out all devices and app link", () => {
 ` +
         "Budget script ID …xyz789. Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
     );
-    const [dialog] = env.SpreadsheetApp.ui.dialogs;
-    expect(dialog.title).toBe("Budget app link");
-    expect(dialog.html).toContain(
-      `href="${APP_URL}#gas=${encodeURIComponent(EXEC)}"`,
+    // A plain message box, which needs no extra Google permission
+    expect(env.SpreadsheetApp.ui.alerts).toHaveLength(1);
+    expect(env.SpreadsheetApp.ui.alerts[0]).toContain(
+      `\n\n${APP_URL}#gas=${encodeURIComponent(EXEC)}\n\n`,
     );
-  });
-
-  it("getAppLink HTML-escapes the link in the dialog", async () => {
-    props.setProperty("WEB_APP_URL", EXEC);
-    props.setProperty("APP_URL", 'https://app.example.com/"><i>/');
-    const { getAppLink } = await load();
-    getAppLink();
-    const [dialog] = env.SpreadsheetApp.ui.dialogs;
-    expect(dialog.html).not.toContain('"><i>');
-    expect(dialog.html).toContain("&quot;&gt;&lt;i&gt;");
   });
 
   it("getAppLink shows the deployment's short ID and the link safety warning", async () => {
@@ -1089,12 +1081,27 @@ describe("sheet menu: sign out all devices and app link", () => {
     expect(output).toContain(
       "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
     );
-    const [dialog] = env.SpreadsheetApp.ui.dialogs;
-    expect(dialog.html).toContain("…xyz789");
-    expect(dialog.html).toContain(
+    const [message] = env.SpreadsheetApp.ui.alerts;
+    expect(message).toContain("…xyz789");
+    expect(message).toContain(
       "Only use the sign-in link from your own budget sheet. A bad link could let someone act on your behalf.",
     );
-    expect(dialog.html).toMatch(/must match/i);
+    expect(message).toMatch(/must match/i);
+  });
+
+  it('the script never uses the services behind the "third-party web content" permission', () => {
+    // Apps Script asks for script.container.ui as soon as the code mentions one of these
+    const src = path.resolve("src");
+    const files = fs
+      .readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".ts"));
+    expect(files.length).toBeGreaterThan(10);
+    const users = files.filter((name) =>
+      /HtmlService|showModalDialog|showModelessDialog|showSidebar/.test(
+        fs.readFileSync(path.join(src, name), "utf8"),
+      ),
+    );
+    expect(users).toEqual([]);
   });
 
   it("getAppLink uses the deployment ID built in by CI, and WEB_APP_URL wins over it", async () => {

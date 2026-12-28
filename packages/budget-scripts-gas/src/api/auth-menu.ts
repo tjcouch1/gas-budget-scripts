@@ -1,6 +1,6 @@
 /**
  * Sheet menu actions for the web app's Google sign-in. Both work from the menu bar (desktop, with
- * a dialog) and from the in-sheet checkbox menu (mobile, no UI): they return a short text that the
+ * a message box) and from the in-sheet checkbox menu (mobile, no UI): they return a short text that the
  * in-sheet menu writes next to the item.
  */
 import { APP_LINK_WARNING, shortDeploymentId } from "@budget/shared";
@@ -16,14 +16,6 @@ export function tryAlert(message: string): void {
     Logger.log(`No UI for the alert (in-sheet menu or trigger): ${e}`);
   }
 }
-
-const escapeHtml = (text: string) =>
-  text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 
 /**
  * Menu "Get app link": the web app's address (Script Property `APP_URL`) with this sheet's
@@ -52,24 +44,13 @@ export function getAppLink(): string {
   const execUrl = deployment.url;
   const link = `${appUrl}#gas=${encodeURIComponent(execUrl)}`;
   const shortId = shortDeploymentId(execUrl);
-  const safe = escapeHtml(link);
-  const idHtml = shortId
-    ? `<p>Budget script ID: <b>${escapeHtml(shortId)}</b>. The app shows this ID in Settings and when you sign in; it must match.</p>`
+  const idCheck = shortId
+    ? `\n\nBudget script ID: ${shortId}. The app shows this ID in Settings and when you sign in; it must match.`
     : "";
-  const html = `<div style="font-family:sans-serif;font-size:14px">
-<p>Open this link on each phone or computer to connect the Budget app to this sheet, then sign in with Google:</p>
-<p><a href="${safe}" target="_blank" rel="noopener">Open the Budget app</a></p>
-<input readonly value="${safe}" style="width:100%" onclick="this.select()">
-${idHtml}<p style="color:#b91c1c"><b>${escapeHtml(APP_LINK_WARNING)}</b></p>
-</div>`;
-  try {
-    SpreadsheetApp.getUi().showModalDialog(
-      HtmlService.createHtmlOutput(html).setWidth(460).setHeight(300),
-      "Budget app link",
-    );
-  } catch (e) {
-    Logger.log(`No UI for the app link dialog (in-sheet menu): ${e}`);
-  }
+  // A plain message box: an HTML dialog would need another Google permission
+  tryAlert(
+    `Copy this link and open it on each phone or computer to connect the Budget app to this sheet, then sign in with Google:\n\n${link}${idCheck}\n\n${APP_LINK_WARNING}`,
+  );
   // The in-sheet menu writes this next to the item: the link, then what to check
   const idText = shortId ? `Budget script ID ${shortId}. ` : "";
   return `${link}
