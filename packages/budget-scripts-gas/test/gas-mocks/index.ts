@@ -3,7 +3,6 @@ import { MockGmailApp } from "./gmail";
 import {
   MockCacheService,
   MockContentService,
-  MockHtmlService,
   MockLockService,
   MockPropertiesService,
   MockScriptApp,
@@ -35,7 +34,6 @@ export interface GasEnv {
   UrlFetchApp: MockUrlFetchApp;
   Session: MockSession;
   ScriptApp: MockScriptApp;
-  HtmlService: MockHtmlService;
   logs: unknown[];
   /** GAS API calls made on the mocks since install (see `CallCounter`) */
   calls: CallCounter;
@@ -76,7 +74,6 @@ export function installGasGlobals(): GasEnv {
     UrlFetchApp: new MockUrlFetchApp(),
     Session: new MockSession(),
     ScriptApp: new MockScriptApp(),
-    HtmlService: new MockHtmlService(),
     logs,
     calls: gasCalls,
   };
@@ -92,7 +89,6 @@ export function installGasGlobals(): GasEnv {
     UrlFetchApp: env.UrlFetchApp,
     Session: env.Session,
     ScriptApp: env.ScriptApp,
-    HtmlService: env.HtmlService,
     Logger: {
       log: (...args: unknown[]) =>
         logs.push(args.length === 1 ? args[0] : args),

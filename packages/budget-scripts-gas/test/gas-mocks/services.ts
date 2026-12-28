@@ -1,6 +1,6 @@
 /**
  * Minimal in-memory mocks of PropertiesService, LockService, ContentService, Utilities,
- * CacheService, UrlFetchApp, Session, ScriptApp and HtmlService. Only what src/ calls is
+ * CacheService, UrlFetchApp, Session and ScriptApp. Only what src/ calls is
  * implemented.
  */
 import { createHash } from "node:crypto";
@@ -273,28 +273,5 @@ export class MockScriptApp {
   }
   getService() {
     return { getUrl: () => this.serviceUrl };
-  }
-}
-
-export class MockHtmlOutput {
-  width: number | undefined;
-  height: number | undefined;
-  constructor(private readonly content: string) {}
-  getContent() {
-    return this.content;
-  }
-  setWidth(width: number) {
-    this.width = width;
-    return this;
-  }
-  setHeight(height: number) {
-    this.height = height;
-    return this;
-  }
-}
-
-export class MockHtmlService {
-  createHtmlOutput(html = "") {
-    return new MockHtmlOutput(html);
   }
 }
