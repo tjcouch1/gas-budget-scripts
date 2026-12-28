@@ -523,7 +523,8 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
   it("the new rows run Get app link and Sign out all devices and write their result next to the name", async () => {
     const env = getEnv();
     seedMenu(OLD_MENU_NAMES);
-    env.SpreadsheetApp.uiAvailable = false; // like the in-sheet menu on a phone
+    // A UI is there (desktop), but the result belongs in the cell: a message box would pause the
+    // script until someone closes it, before the cell is written
     env.PropertiesService.scriptProperties.setProperty(
       "APP_URL",
       "https://app.example.com/budget/",
@@ -557,5 +558,28 @@ describe("in-sheet menu stays in sync with the menu definition", () => {
     edit("A13");
     expect(main.getRange("C13").getValue()).toMatch(/^Google sign-in check/);
     expect(main.getRange("A13").getValue()).toBe("FALSE");
+    expect(env.SpreadsheetApp.ui.alerts).toEqual([]);
+    // The menu bar still shows message boxes afterwards
+    (await load()).getAppLink();
+    expect(env.SpreadsheetApp.ui.alerts).toHaveLength(1);
+  });
+
+  it("an in-sheet item that fails keeps its box checked, and message boxes work again after it", async () => {
+    const env = getEnv();
+    seedMenu(OLD_MENU_NAMES);
+    env.ScriptApp.requireAllScopes = () => {
+      throw new Error("Authorization is required");
+    };
+    const { onOpen, onEditInstalled, getAppLink } = await load();
+    onOpen();
+    main.getRange("A13").setValue(true);
+    expect(() =>
+      onEditInstalled({
+        range: main.getRange("A13"),
+      } as unknown as GoogleAppsScript.Events.SheetsOnEdit),
+    ).toThrow("Authorization is required");
+    expect(main.getRange("A13").getValue()).toBe(true);
+    getAppLink();
+    expect(env.SpreadsheetApp.ui.alerts).toHaveLength(1);
   });
 });

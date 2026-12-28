@@ -117,8 +117,6 @@ export function checkGoogleSignIn(): string {
     checkDeployment(),
     ...probeGoogle(clientId, clientSecret, appUrl),
   ].join("\n");
-  // The execution log shows it when run from the editor, where the alert opens in the sheet's tab
-  Logger.log(report);
   tryAlert(report);
   return report;
 }

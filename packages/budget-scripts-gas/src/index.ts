@@ -1,4 +1,4 @@
-import { getAppLink, signOutAllDevices } from "./api/auth-menu";
+import { getAppLink, signOutAllDevices, withoutAlerts } from "./api/auth-menu";
 import { checkGoogleSignIn } from "./api/sign-in-check";
 import { Budgeting } from "./util/budgeting.util";
 import { withScriptLock } from "./util/lock.util";
@@ -276,7 +276,8 @@ export function onEditInstalled(e: GoogleAppsScript.Events.SheetsOnEdit) {
 
           if (checkedFunctionName) {
             // Run the function
-            const result: unknown = menuActions[checkedFunctionName]();
+            const run: () => unknown = menuActions[checkedFunctionName];
+            const result: unknown = withoutAlerts(run);
 
             // Write the return from the function next to the menu item
             e.range

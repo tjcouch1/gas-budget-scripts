@@ -1104,6 +1104,18 @@ describe("sheet menu: sign out all devices and app link", () => {
     expect(users).toEqual([]);
   });
 
+  it("getAppLink run from the script editor (no UI) puts the link in the execution log", async () => {
+    env.SpreadsheetApp.uiAvailable = false;
+    props.setProperty("WEB_APP_URL", EXEC);
+    const log = vi.spyOn(Logger, "log");
+    const { getAppLink } = await load();
+    getAppLink();
+    const logged = log.mock.calls.map(([line]) => String(line)).join("\n");
+    expect(logged).toContain(`${APP_URL}#gas=${encodeURIComponent(EXEC)}`);
+    // Nothing that looks like a failure
+    expect(logged).not.toMatch(/exception|error|cannot/i);
+  });
+
   it("getAppLink uses the deployment ID built in by CI, and WEB_APP_URL wins over it", async () => {
     g.__GAS_DEPLOYMENT_ID__ = BUILT_ID;
     // Another deployment of the project: never used

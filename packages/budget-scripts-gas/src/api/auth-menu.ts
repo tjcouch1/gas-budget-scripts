@@ -1,19 +1,37 @@
 /**
- * Sheet menu actions for the web app's Google sign-in. Both work from the menu bar (desktop, with
- * a message box) and from the in-sheet checkbox menu (mobile, no UI): they return a short text that the
- * in-sheet menu writes next to the item.
+ * Sheet menu actions for the web app's Google sign-in. From the menu bar (desktop) they show a
+ * message box. From the in-sheet checkbox menu they only return a short text, which the menu writes
+ * next to the item. In the script editor, the text is in the execution log.
  */
 import { APP_LINK_WARNING, shortDeploymentId } from "@budget/shared";
 import { getDeploymentUrl } from "./deployment";
 import { APP_URL_PROPERTY } from "./google-auth";
 import { revokeAllSessions } from "./sessions";
 
-/** Shows an alert on desktop; only logs where there is no UI */
+let alertsOn = true;
+
+/**
+ * Runs an in-sheet menu action without `tryAlert`'s message boxes. Its result goes in the cell, and a
+ * message box pauses the script until someone closes it, so the cell would stay empty meanwhile.
+ */
+export function withoutAlerts<T>(action: () => T): T {
+  alertsOn = false;
+  try {
+    return action();
+  } finally {
+    alertsOn = true;
+  }
+}
+
+/** Logs the message, and shows it in a message box where there is one (the menu bar on desktop) */
 export function tryAlert(message: string): void {
+  Logger.log(message);
+  if (!alertsOn) return;
   try {
     SpreadsheetApp.getUi().alert(message);
-  } catch (e) {
-    Logger.log(`No UI for the alert (in-sheet menu or trigger): ${e}`);
+  } catch {
+    // Expected in the script editor, on phones and in triggers: Google has no message box there
+    Logger.log("(Shown only here: this run has no message box.)");
   }
 }
 
