@@ -488,7 +488,6 @@ export function ExpensesView({
   ]
     .filter(Boolean)
     .join(", ");
-  const narrowed = activeCount > 0 || query.trim() !== "";
 
   /** The All-view tab a listed row lives in (null outside All). */
   const sheetOf = (row: ViewRow) =>
@@ -619,7 +618,7 @@ export function ExpensesView({
             >
               {f.label}{" "}
               <span className="opacity-70">
-                {narrowed
+                {counts[f.id].matching < counts[f.id].total
                   ? `${counts[f.id].matching} / ${counts[f.id].total}`
                   : counts[f.id].total}
               </span>

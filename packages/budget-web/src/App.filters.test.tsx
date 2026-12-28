@@ -167,7 +167,8 @@ describe("the Filter & sort panel", () => {
     expect(tabs()).toEqual([
       "Incomplete 0 / 3",
       "All 2 / 5",
-      "Errors/Notes 1 / 1",
+      // Nothing filtered out of this tab
+      "Errors/Notes 1",
     ]);
     await user.type(screen.getByLabelText("Search"), "shell");
     expect(tabs()).toEqual([
