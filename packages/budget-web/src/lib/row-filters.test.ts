@@ -61,7 +61,13 @@ describe("matchesRowFilters", () => {
   });
 
   it("matches rows lacking the checked field", () => {
-    for (const field of ["cost", "name", "date", "paidWith"] as const) {
+    for (const field of [
+      "envelope",
+      "cost",
+      "name",
+      "date",
+      "paidWith",
+    ] as const) {
       expect(matchesRowFilters(bare, only({ missing: [field] }))).toBe(true);
       expect(matchesRowFilters(full, only({ missing: [field] }))).toBe(false);
     }
@@ -129,6 +135,12 @@ describe("the stored filters", () => {
     return { envelopes, missing };
   };
 
+  it("keeps a stored missing envelope, apart from the envelope choice", () => {
+    expect(load({ envelopes: [], missing: ["envelope", "cost"] })).toEqual(
+      only({ missing: ["envelope", "cost"] }),
+    );
+  });
+
   it("migrates the old single details choice", () => {
     expect(load({ details: "any" })).toEqual(NO_FILTERS);
     expect(load({ details: "envelope:Dining Out" })).toEqual(
@@ -150,7 +162,7 @@ describe("the stored filters", () => {
     expect(
       load({
         envelopes: [1, "Gas", "Gas", null, ""],
-        missing: ["cost", "envelope", "nope", "cost"],
+        missing: ["cost", "category", "nope", "cost"],
       }),
     ).toEqual(only({ envelopes: ["Gas", ""], missing: ["cost"] }));
   });

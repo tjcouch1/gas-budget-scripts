@@ -409,14 +409,19 @@ export function ExpensesView({
       ),
     [rows, filter, query, statuses, sort, filters],
   );
+  /** Transactions per tab: all of them, and those the search and filters match */
   const counts = useMemo(() => {
-    const result = {} as Record<FilterId, number>;
-    for (const f of FILTERS)
-      result[f.id] = rows.filter(
-        (r) => !r.synthetic && matchesFilter(r, f.id),
-      ).length;
+    const result = {} as Record<FilterId, { total: number; matching: number }>;
+    for (const f of FILTERS) {
+      const inTab = rows.filter((r) => !r.synthetic && matchesFilter(r, f.id));
+      result[f.id] = {
+        total: inTab.length,
+        matching: inTab.filter((r) => matchesView(r, f.id, query, filters))
+          .length,
+      };
+    }
     return result;
-  }, [rows]);
+  }, [rows, query, filters]);
   const openRow = rows.find((r) => r.key === openKey && !r.synthetic) ?? null;
   // The tab the open row lives in: edits and splits go to it with its own fingerprint.
   const openSheetName = openRow?.sheetName ?? sheetName;
@@ -483,9 +488,6 @@ export function ExpensesView({
   ]
     .filter(Boolean)
     .join(", ");
-  const matching = rows.filter(
-    (r) => !r.synthetic && matchesView(r, filter, query, filters),
-  ).length;
 
   /** The All-view tab a listed row lives in (null outside All). */
   const sheetOf = (row: ViewRow) =>
@@ -597,7 +599,7 @@ export function ExpensesView({
           </Button>
         </div>
         <div
-          className="flex gap-2 overflow-x-auto"
+          className="flex gap-1 overflow-x-auto sm:gap-2"
           role="tablist"
           aria-label="Filter"
         >
@@ -608,13 +610,18 @@ export function ExpensesView({
               role="tab"
               aria-selected={filter === f.id}
               onClick={() => setFilter(f.id)}
-              className={`min-h-11 shrink-0 rounded-full px-4 text-sm ring-1 ${
+              className={`min-h-11 shrink-0 rounded-full px-2.5 text-[13px] ring-1 sm:px-4 sm:text-sm ${
                 filter === f.id
                   ? "bg-teal-700 text-white ring-teal-700"
                   : "bg-white ring-slate-300 dark:bg-slate-800 dark:ring-slate-600"
               }`}
             >
-              {f.label} <span className="opacity-70">{counts[f.id]}</span>
+              {f.label}{" "}
+              <span className="opacity-70">
+                {counts[f.id].matching < counts[f.id].total
+                  ? `${counts[f.id].matching} / ${counts[f.id].total}`
+                  : counts[f.id].total}
+              </span>
             </button>
           ))}
         </div>
@@ -629,7 +636,7 @@ export function ExpensesView({
           envelopes={filterEnvelopes}
           filters={filters}
           onFilters={setFilters}
-          matching={matching}
+          matching={counts[filter].matching}
           onClose={() => setPanelOpen(false)}
         />
       )}

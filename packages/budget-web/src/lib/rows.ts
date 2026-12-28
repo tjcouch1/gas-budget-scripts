@@ -79,23 +79,25 @@ export function matchesSearch(row: ViewRow, query: string): boolean {
   );
 }
 
-/** Fields the Missing checkboxes offer; a missing envelope is an Envelope choice instead. */
-export type MissingFilter = Exclude<MissingField, "envelope">;
-
-export const MISSING_FILTERS: { id: MissingFilter; label: string }[] = [
+/**
+ * The Missing checkboxes. Envelope is also a choice in the Envelope group ("No selection"): there it
+ * is an alternative to other envelopes, here to other missing fields.
+ */
+export const MISSING_FILTERS: { id: MissingField; label: string }[] = [
+  { id: "envelope", label: "Envelope" },
   { id: "cost", label: "Cost" },
   { id: "name", label: "Name" },
   { id: "date", label: "Date" },
   { id: "paidWith", label: "Paid with" },
 ];
 
-/** The "No envelope" entry among the chosen envelopes (no envelope has an empty name). */
+/** The "No selection" entry among the chosen envelopes (no envelope has an empty name). */
 export const NO_ENVELOPE = "";
 
 /** The checkbox filters. A group with nothing checked does not narrow the list. */
 export interface RowFilters {
   envelopes: string[];
-  missing: MissingFilter[];
+  missing: MissingField[];
 }
 
 export const NO_FILTERS: RowFilters = { envelopes: [], missing: [] };
@@ -122,7 +124,7 @@ export function parseRowFilters(stored: Record<string, unknown>): RowFilters {
     Array.isArray(value) ? [...new Set<unknown>(value)] : [];
   return {
     envelopes: unique(envelopes).filter((x) => typeof x === "string"),
-    missing: unique(missing).filter((x): x is MissingFilter =>
+    missing: unique(missing).filter((x): x is MissingField =>
       MISSING_FILTERS.some((f) => f.id === x),
     ),
   };
@@ -147,8 +149,7 @@ export function matchesRowFilters(row: ViewRow, filters: RowFilters): boolean {
   const envelope = row.envelope.trim() === "" ? NO_ENVELOPE : row.envelope;
   if (envelopes.length > 0 && !envelopes.includes(envelope)) return false;
   return (
-    missing.length === 0 ||
-    missingFields(row).some((f) => (missing as MissingField[]).includes(f))
+    missing.length === 0 || missingFields(row).some((f) => missing.includes(f))
   );
 }
 
